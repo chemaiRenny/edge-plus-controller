@@ -1,0 +1,4 @@
+[toolchain]
+channel = "nightly-2025-04-21"
+components = ["rust-src", "llvm-tools-preview", "clippy", "rustfmt"]
+targets = ["thumbv7m-none-eabi"]

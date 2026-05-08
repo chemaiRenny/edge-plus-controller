@@ -1,0 +1,54 @@
+[package]
+name = "ports_esp32s3"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bsp = { path = "../../bsp" }
+# NOTE: defmt is pinned at workspace root (=0.3.2). Do not add it here
+# to avoid version conflicts. esp-hal's defmt feature uses the same pin.
+
+# ── ESP32-S3 HAL ─────────────────────────────────────────────────────────────
+esp-hal = { version = "1.0.0-rc.0", features = [
+    "esp32s3",
+    "defmt",
+    "unstable",
+] }
+esp-hal-embassy = { version = "0.9.0", features = [
+    "esp32s3",
+    "defmt",
+] }
+esp-backtrace = { version = "0.15.1", features = [
+    "esp32s3",
+    "exception-handler",
+    "defmt",
+] }
+
+# ── Embassy async runtime ─────────────────────────────────────────────────────
+# NOTE: esp-hal-embassy manages the executor arch; do NOT add arch-xtensa here.
+embassy-executor = { version = "0.7.0", features = [
+    "task-arena-size-12288",
+    "defmt",
+] }
+embassy-time  = { version = "0.4.0", default-features = false }
+embassy-sync  = { version = "0.7.0", features = ["defmt"] }
+
+# ── Embedded CAN frame types ──────────────────────────────────────────────────
+embedded-can = "0.4.1"
+
+# ── Static allocation ─────────────────────────────────────────────────────────
+static_cell = { version = "2.1.0", features = ["nightly"] }
+
+# ── Board Definitions ─────────────────────────────────────────────────────────
+elevate-board-esp = { git = "https://thetc.dev/elevate/shared/esp/board.git", branch = "roam" }
+
+# ── Modem driver (Phase 4) ────────────────────────────────────────────────────
+eg915u = { registry = "elevate-shared", version = "0.1" }
+elevate-firmware-esp = { git = "https://thetc.dev/elevate/shared/core/esp-firmware.git", branch = "roam", default-features = false, features = ["eg915u"] }
+# defmt 0.3 is required so the pump_task! macro (from eg915u) can resolve
+# `defmt::error!` in this crate's expansion context. Must stay at 0.3.x to
+# match the workspace pin and eg915u's version; never upgrade to 1.x here.
+defmt = "=0.3.100"
+
+# NOTE: [patch.crates-io] for esp-hal is defined at the workspace root Cargo.toml.
+# Patches defined here for non-root packages are ignored by Cargo (warning issued).

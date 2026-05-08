@@ -1,0 +1,11 @@
+[toolchain]
+# Shared nightly toolchain used by the STM32 port and sim port.
+# The ESP32-S3 port (ports/esp32s3/) has its own rust-toolchain.toml
+# with channel = "esp" (Espressif fork) because xtensa-esp32s3-none-elf
+# is not available in upstream nightly.
+channel = "nightly-2025-04-21"
+components = ["rust-src", "llvm-tools-preview", "clippy", "rustfmt"]
+targets = [
+    "thumbv7m-none-eabi",       # STM32F105RB (VCU board)
+    "thumbv7em-none-eabihf",    # STM32F4 / nRF52840 (reserved for future ports)
+]

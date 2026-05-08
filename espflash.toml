@@ -1,0 +1,13 @@
+[idf_format_args]
+partition_table = "partition-table.csv"
+
+[connection]
+
+[[usb_device]]
+vid = "303a"
+pid = "1001"
+
+[flash]
+mode = "dio"
+size = "4MB"
+frequency = "40MHz"

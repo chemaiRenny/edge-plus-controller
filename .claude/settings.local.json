@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cargo +esp check --features port-esp32s3 --target xtensa-esp32s3-none-elf)",
+      "Bash(cargo +esp check --features port-esp32s3 --target xtensa-esp32s3-none-elf -Z build-std=core)",
+      "Bash(cargo check *)"
+    ]
+  }
+}

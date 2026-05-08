@@ -1,0 +1,54 @@
+[registries]
+elevate-shared = { index = "ssh://thetc.dev:2222/elevate/shared/registry" }
+ttc-shared = { index = "ssh://thetc.dev:2222/rust-shared/registry" }
+roam = { index = "ssh://thetc.dev:2222/roam/elevate-business-layer/registry" }
+
+[net]
+git-fetch-with-cli = true
+
+[alias]
+# ── Per-platform build shortcuts ─────────────────────────────────────────────
+# ESP32-S3 (requires 'esp' toolchain channel — run from ports/esp32s3/)
+# -Z build-std=core is passed here rather than in [unstable] so it only applies
+# to the ESP32-S3 target; the sim port (x86_64) must not rebuild core.
+build-esp   = "build --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
+flash-esp   = "run   --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
+# STM32F105RB VCU board
+build-stm32 = "build --features port-stm32   --target thumbv7m-none-eabi --release"
+flash-stm32 = "run   --features port-stm32   --target thumbv7m-none-eabi --release"
+# Linux simulation (no hardware required)
+build-sim   = "build --features port-sim"
+check-sim   = "check --features port-sim"
+xtask = "run --target=x86_64-unknown-linux-gnu --manifest-path=./xtask/Cargo.toml --"
+
+# ── STM32F105RB (VCU board) ───────────────────────────────────────────────────
+[target.thumbv7m-none-eabi]
+runner = "probe-rs run --chip STM32F105RB"
+rustflags = [
+    "-C", "linker=flip-link",
+    "-C", "link-arg=-Tlink.x",
+    "-C", "link-arg=--nmagic",
+    "-C", "link-arg=-Tdefmt.x",
+]
+
+# ── ESP32-S3 (roam-edge-xl PCB) ───────────────────────────────────────────────
+# NOTE: The esp toolchain is required for this target.
+# Either cd into ports/esp32s3/ (which has its own rust-toolchain.toml)
+# or install espup and run `rustup override set esp` in this directory.
+[target.xtensa-esp32s3-none-elf]
+runner = "espflash flash --partition-table ./partition-table.csv --erase-parts otadata --monitor -L defmt"
+rustflags = ["-C", "link-arg=-nostartfiles"]
+
+[build]
+# Default target for cargo check / cargo build without --target flag.
+# Use thumbv7m-none-eabi for STM32 development; override per-platform with aliases above.
+target = "thumbv7m-none-eabi"
+
+
+
+[env]
+DEFMT_LOG = "info"
+
+# build-std = ["core"] moved to build-esp / flash-esp aliases above.
+# It must NOT be set globally here — it causes a duplicate `core` lang item
+# error when cargo also builds for x86_64-unknown-linux-gnu (sim port).
