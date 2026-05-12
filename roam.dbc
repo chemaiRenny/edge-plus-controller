@@ -1,0 +1,243 @@
+VERSION "HIPBNYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYYY/4/%%%/4/'%**4YYY///"
+
+
+NS_ : 
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	SIGTYPE_VALTYPE_
+
+BS_:
+
+BU_: GENERAL
+
+BO_ 270930010 DISP_CTRL: 8 Vector__XXX
+	SG_ Odometer : 0|24@1+ (1,0) [0|99999] "km" Vector__XXX
+	SG_ Tripmeter : 24|16@1+ (1,0) [0|1024] "km" Vector__XXX
+	SG_ SpeedDisplay : 40|8@1+ (1,0) [0|199] "km/h" Vector__XXX
+	SG_ Count : 48|16@1+ (1,0) [0|65535] "" Vector__XXX
+
+BO_ 270929954 CTRL_DISP: 8 Vector__XXX
+	SG_ MotoError : 0|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ HallError : 1|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ ThrottleError : 2|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ ControllerError : 3|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ BrakeError : 4|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ Lamehome : 5|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ LockMotoMark : 8|1@1+ (1,0) [0|1] "1=Lock" Vector__XXX
+	SG_ BrakeMark : 9|1@1+ (1,0) [0|1] "1=Brake" Vector__XXX
+	SG_ CruiseMark : 10|1@1+ (1,0) [0|1] "1=Cruise" Vector__XXX
+	SG_ SideBrakeMark : 11|1@1+ (1,0) [0|1] "1=Side brake" Vector__XXX
+	SG_ PRND : 12|2@1+ (1,0) [0|3] "00=P, 01=R, 10=N, 11=D" Vector__XXX
+	SG_ Gears : 14|2@1+ (1,1) [1|4] "" Vector__XXX
+	SG_ RPM : 16|16@1+ (1,0) [0|0] "RPM" Vector__XXX
+	SG_ BatteryVoltage : 32|16@1+ (0.1,0) [0|0] "V" Vector__XXX
+	SG_ BatteryCurrent : 48|16@1+ (0.1,0) [0|0] "A" Vector__XXX
+
+BO_ 270929955 CONTROLLER_STATUS: 8 Vector__XXX
+	SG_ ControllerTemperature : 0|8@1+ (1,0) [0|255] "C°" Vector__XXX
+	SG_ MotorTemperature : 8|8@1+ (1,0) [0|255] "C°" Vector__XXX
+	SG_ AnalogSwitchStatus : 16|3@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ ThrottleSignal : 32|8@1+ (1,0) [0|100] "%" Vector__XXX
+	SG_ OverCurrent : 48|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ OverVoltage : 49|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ UnderVoltage : 50|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ ControllerOvertemp : 51|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ MotorOvertemp : 52|1@1+ (1,0) [0|1] "" Vector__XXX
+
+
+
+
+BO_ 3221225472 VECTOR__INDEPENDENT_SIG_MSG: 8 Vector__XXX
+	SG_ SP_PACK_VOLTAGE_1 : 8|8@1+ (1,0) [0|255] "V" Vector__XXX
+	SG_ NewSignal_0047 : 48|8@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_BMS_SOC : 32|8@1+ (1,0) [0|100] "%" Vector__XXX
+	SG_ SP_BMS_TEMPERATURE : 40|8@1- (1,0) [-128|127] "C" Vector__XXX
+	SG_ ERROR_CODE : 0|8@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 270929954 QS_CONTROLLER_SCREEN: 8 Vector__XXX
+	SG_ QS_MOTOR_ERROR : 0|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ QS_HALL_ERROR : 1|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ QS_THROTTLE_ERROR : 2|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ QS_CONTROLLER_ERROR : 3|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ QS_BRAKE_ERROR : 4|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ QS_LIMPHOME : 5|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ RESERVED_1 : 6|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ RESERVED_2 : 7|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ QS_LOCK_MOTOR_MARK : 8|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ QS_CRUISE_MARK : 10|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ QS_SIDE_BRAKE_MARK : 11|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ QS_DRIVE : 12|2@1+ (1,0) [0|3] "" Vector__XXX
+	SG_ QS_GEAR : 14|2@1+ (1,0) [0|3] "GEAR" Vector__XXX
+	SG_ QS_BRAKE_MARK : 9|1@1+ (1,0) [0|1] "" Vector__XXX
+	SG_ QS_RPM : 16|16@1+ (1,0) [0|65535] "RPM" Vector__XXX
+	SG_ QS_BATTERY_VOLTAGE : 32|16@1+ (1,0) [0|65535] "VOLTS" Vector__XXX
+	SG_ QS_BATTERY_CURRENT : 48|16@1+ (1,0) [0|65535] "AMPS" Vector__XXX
+
+BO_ 256 SP_BATTERY_1: 8 Vector__XXX
+	SG_ SP_PACK_VOLTAGE : 7|16@0+ (0.01,0) [0|65536] "V" Vector__XXX
+	SG_ SP_PACK_CURRENT : 23|16@0- (0.01,0) [-32000|32000] "A" Vector__XXX
+	SG_ SP_REMAINING_CAPACITY : 39|16@0+ (0.01,0) [0|65536] "AH" Vector__XXX
+	SG_ SP_CRC_1 : 48|16@1+ (1,0) [0|65535] "" Vector__XXX
+
+BO_ 257 SP_BATTERY_2: 8 Vector__XXX
+	SG_ SP_FULL_CAPACITY : 0|16@1+ (0.01,0) [0|65536] "AH" Vector__XXX
+	SG_ SP_CYCLE_COUNT : 16|16@1+ (1,0) [0|65535] "CYCLES" Vector__XXX
+	SG_ SP_RSOC : 32|16@1+ (1,0) [0|100] "%" Vector__XXX
+	SG_ SP_CRC_2 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 258 SP_BATTERY_3: 8 Vector__XXX
+	SG_ SP_CELL1_BALANCE : 0|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL2_BALANCE : 1|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL3_BALANCE : 2|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL4_BALANCE : 3|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL5_BALANCE : 4|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL6_BALANCE : 5|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL7_BALANCE : 6|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL8_BALANCE : 7|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL9_BALANCE : 8|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL10_BALANCE : 9|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL11_BALANCE : 10|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL12_BALANCE : 11|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL13_BALANCE : 12|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL14_BALANCE : 13|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL15_BALANCE : 14|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL16_BALANCE : 15|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL17_BALANCE : 16|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL18_BALANCE : 17|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL19_BALANCE : 18|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL20_BALANCE : 19|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL21_BALANCE : 20|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL22_BALANCE : 21|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL23_BALANCE : 22|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL24_BALANCE : 23|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL25_BALANCE : 24|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL26_BALANCE : 25|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL27_BALANCE : 26|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL28_BALANCE : 27|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL29_BALANCE : 28|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL30_BALANCE : 29|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL31_BALANCE : 30|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL32_BALANCE : 31|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_SINGLE_OVP : 32|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_SINGLE_UVP : 33|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_GROUP_OVP : 34|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_GROUP_UVP : 35|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CHARGE_OTP : 36|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CHARGE_UTP : 37|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_DISCHARGE_OTP : 38|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_DISCHARGE_UTP : 39|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CHARGE_OCP : 40|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_DISCHARGE_OCP : 41|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_SHORT_P : 42|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_PROT_IC_ERROR : 43|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_SOFTWARE_LOCK_MOS : 44|1@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_RESERVED : 45|3@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC_3 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 261 SP_BATTERY_6: 8 Vector__XXX
+	SG_ SP_NTC_1 : 7|16@0- (0.1,-273.1) [-32000|32000] "" Vector__XXX
+	SG_ SP_NTC_2 : 23|16@0- (0.1,-273.1) [-32000|32000] "" Vector__XXX
+	SG_ SP_NTC_3 : 39|16@0- (0.1,-273.1) [-32000|32000] "" Vector__XXX
+	SG_ SP_CRC_6 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 260 SP_BATTERY_5: 8 Vector__XXX
+	SG_ SP_NUMBER_BATT_STRINGS : 0|8@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_NUMBER_NTC : 8|8@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC_5 : 16|48@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 259 SP_BATTERY_4: 8 Vector__XXX
+	SG_ SP_MOS_TUBE_STATUS : 0|16@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_PRODUCTION_DATE : 16|16@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_SW_VERSION : 32|16@1+ (1,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC_4 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 262 SP_BATTERY_7: 8 Vector__XXX
+	SG_ SP_NTC_4 : 7|16@0- (0.1,-273.1) [0|0] "" Vector__XXX
+	SG_ SP_NTC_5 : 23|16@0- (0.1,-273.1) [0|0] "" Vector__XXX
+	SG_ SP_NTC_6 : 39|16@0- (0.1,-273.1) [0|0] "" Vector__XXX
+	SG_ SP_CRC_7 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 263 SP_BATTERY_8: 8 Vector__XXX
+	SG_ SP_CELL1_V : 7|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL2_V : 23|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL3_V : 39|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC_8 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 264 SP_BATTERY_9: 8 Vector__XXX
+	SG_ SP_CELL4_V : 7|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL5_V : 23|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL6_V : 39|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC_9 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 265 SP_BATTERY_10: 8 Vector__XXX
+	SG_ SP_CELL_7_V : 7|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL_8_V : 23|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL_9_V : 39|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC_10 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 266 SP_BATTERY_11: 8 Vector__XXX
+	SG_ SP_CELL_10_V : 7|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL_11_V : 23|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL_12_V : 39|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC_11 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 267 SP_BATTERY_12: 8 Vector__XXX
+	SG_ SP_CELL13_V : 7|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL14_V : 23|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL15_V : 39|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC_12 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 268 SP_BATTERY_13: 8 Vector__XXX
+	SG_ SP_CELL16_V : 7|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL17_V : 23|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL18_V : 39|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC_13 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 269 SP_BATTERY_14: 8 Vector__XXX
+	SG_ SP_CELL19_V : 7|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL20_V : 23|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL21_V : 39|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC14 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 270 SP_BATTERY_15: 8 Vector__XXX
+	SG_ SP_CELL22_V : 7|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL23_V : 23|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL24_V : 39|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC_15 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 271 SP_BATTERY_16: 8 Vector__XXX
+	SG_ SP_CELL25_V : 7|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL26_V : 23|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL27_V : 39|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC16 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+BO_ 272 SP_BATTERY_17: 8 Vector__XXX
+	SG_ SP_CELL28_V : 7|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL29_V : 23|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CELL30_V : 39|16@0+ (0.001,0) [0|0] "" Vector__XXX
+	SG_ SP_CRC17 : 48|16@1+ (1,0) [0|0] "" Vector__XXX
+
+
+BA_DEF_ BO_  "GenMsgBackgroundColor" STRING ;
+BA_DEF_ BO_  "GenMsgForegroundColor" STRING ;
+BA_DEF_ BO_  "isj1939dbc" INT 0 0;
+BA_DEF_DEF_  "GenMsgBackgroundColor" "#ffffff";
+BA_DEF_DEF_  "GenMsgForegroundColor" "#000000";
+BA_DEF_DEF_  "isj1939dbc" 0;

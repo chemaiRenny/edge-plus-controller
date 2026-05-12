@@ -20,7 +20,6 @@
 //! | `ApplicationData`     | Yes (flash) | `Storage<N>` | Publisher / VCU |
 //! | `SharedVehicleState`  | No (RAM)    | `Watch`      | VCU service     |
 
-use bootloader_interface::NvmcProvider;
 use elevate_characteristics::core::AssetTrackerConfig;
 use elevate_characteristics_roam::{
     BatteryCellVolts, BatteryCharge, BatteryDetails, BatteryHealth, BatteryMeta, BatteryNtc,
@@ -28,7 +27,7 @@ use elevate_characteristics_roam::{
     ScreenStats, Tamper,
 };
 use heapless::String;
-use serde::{Deserialize, Serialize};
+use msgpck_rs::{MsgPack, MsgUnpack};
 
 // ─── Harsh Driving Configuration ──────────────────────────────────────────────
 
@@ -42,7 +41,7 @@ use serde::{Deserialize, Serialize};
 /// `threshold_g = field as f32 / 1000.0`
 ///
 /// Default values match the factory calibration from `elevate-firmware-esp`.
-#[derive(Deserialize, Serialize, Hash, defmt::Format, Clone)]
+#[derive(MsgPack, MsgUnpack, Hash, defmt::Format, Clone)]
 pub struct HarshDrivingConfig {
     /// Harsh acceleration threshold in millig (default 300 = 0.30 g).
     pub acceleration_threshold_mg: u16,
@@ -70,29 +69,18 @@ impl Default for HarshDrivingConfig {
 
 // ─── Persistent Storage ───────────────────────────────────────────────────────
 
-/// Type alias for the flash storage instance.
+/// The application's persistent state, serialised to flash via msgpack.
 ///
-/// Parameterised over the hardware NVMC driver (`N`). On nRF52840 this will be
-/// `bootloader_interface::EmbassyProvider`; on future platforms it will be the
-/// corresponding HAL provider.
+/// Stored in a dedicated flash region via the platform's [`bsp::storage::AppStorage`]
+/// implementation and survives reboots and firmware updates. Only add fields
+/// that are genuinely required to persist across power cycles.
 ///
-/// # TODO
+/// # Flash budget
 ///
-/// Once we target the ESP32-S3, replace `bootloader_interface::Storage` with
-/// a storage abstraction that works with the ESP32's NVS or external SPI flash.
-pub type Storage<N> = bootloader_interface::Storage<ApplicationData, N>;
-
-/// The application's persistent state, serialised to flash.
-///
-/// This struct is stored in a dedicated flash region (managed by
-/// `bootloader_interface::Storage`) and survives reboots and firmware updates.
-/// Only add fields that are genuinely required to persist across power cycles.
-///
-/// # Flash Budget
-///
-/// `APPLICATION_DATA_LEN` defines the maximum encoded size. Add fields
-/// conservatively — flash is limited and writes are expensive.
-#[derive(Deserialize, Serialize, Default, Hash, defmt::Format)]
+/// The ESP32-S3 backend allocates `APPLICATION_DATA_LENGTH` (4 KiB) for this
+/// struct. Add fields conservatively — flash writes are expensive and the
+/// msgpack-encoded size must remain under that limit.
+#[derive(MsgPack, MsgUnpack, Default, defmt::Format, Clone)]
 pub struct ApplicationData {
     /// Whether the vehicle is currently immobilized.
     pub lock_status: bool,
@@ -108,6 +96,21 @@ pub struct ApplicationData {
     /// Cumulative odometer reading stored as (total km × 10) to preserve one
     /// decimal place without floating point. Updated by the GNSS odometer task.
     pub odometer_km_10: u32,
+    /// OTA download state, persisted so an interrupted OTA can resume after reboot.
+    ///
+    /// Only present on the ESP32-S3 build where `esp_hal_ota` is available.
+    #[cfg(feature = "port-esp32s3")]
+    pub ota_state: elevate_firmware_esp::ota::OtaState,
+}
+
+#[cfg(feature = "port-esp32s3")]
+impl elevate_firmware_esp::ota::OtaStorage for ApplicationData {
+    fn set_ota_state(&mut self, state: elevate_firmware_esp::ota::OtaState) {
+        self.ota_state = state;
+    }
+    fn get_ota_state(&self) -> elevate_firmware_esp::ota::OtaState {
+        self.ota_state.clone()
+    }
 }
 
 // ─── Asset Tracker Config ─────────────────────────────────────────────────────
@@ -115,7 +118,7 @@ pub struct ApplicationData {
 /// Roam-specific asset tracker configuration, wrapping the upstream type.
 ///
 /// Provides a `const fn new()` with sensible production defaults.
-#[derive(Deserialize, Serialize, Hash, defmt::Format, Clone)]
+#[derive(MsgPack, MsgUnpack, Hash, defmt::Format, Clone)]
 pub struct RoamConfig(pub AssetTrackerConfig);
 
 impl RoamConfig {

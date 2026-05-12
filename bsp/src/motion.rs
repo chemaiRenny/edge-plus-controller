@@ -60,3 +60,16 @@ pub trait Accelerometer {
     /// interrupt-driven signal or a channel populated by a background task.
     fn wait_for_event(&mut self) -> impl Future<Output = Result<AccelEvent, Self::Error>>;
 }
+
+/// No-op accelerometer for platforms without an accelerometer (STM32, sim).
+///
+/// `wait_for_event` suspends permanently so `join4` never selects this branch.
+pub struct NullAccelerometer;
+
+impl Accelerometer for NullAccelerometer {
+    type Error = core::convert::Infallible;
+
+    async fn wait_for_event(&mut self) -> Result<AccelEvent, Self::Error> {
+        core::future::pending().await
+    }
+}

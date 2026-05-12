@@ -22,17 +22,15 @@
 //!
 //! ## TODO
 //!
-//! - [ ] Move `IMMOBILIZER_CONFIG` from `mcu-firmware` globals into `ControlContext`
-//! - [ ] Move `LAST_GPS` into a shared GNSS state primitive (similar to `SharedVehicleState`)
-//! - [ ] Re-enable the `safe_to_immobilize` guard once GNSS is wired up
+//! - [ ] Move `IMMOBILIZER_CONFIG` from globals into `ControlContext`
 
-use bootloader_interface::NvmcProvider;
 use bsp::io::VcuIo;
+use bsp::storage::AppStorage;
+use crate::application_data::ApplicationData;
+use crate::telemetry::gnss_state::LAST_GNSS;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 use embassy_time::{Duration, Instant};
-
-use crate::application_data::ApplicationData;
 
 // ─── Shared State ─────────────────────────────────────────────────────────────
 
@@ -152,36 +150,31 @@ static SPEED_BELOW_THRESHOLD_TRACKER: SpeedBelowThresholdTracker =
 /// This function should be called regularly from the VCU service loop. When a
 /// lock request is pending:
 ///
-/// - For **lock** requests: the safety gate is checked (TODO: re-enable once
-///   GNSS is wired). The relay is actuated and the new state is persisted.
+/// - For **lock** requests: the safety gate (`safe_to_immobilize`) is checked.
+///   The relay is actuated and the new state is persisted.
 /// - For **unlock** requests: the relay is released immediately.
 ///
 /// # Arguments
 ///
 /// - `storage` — Flash storage for persisting lock state across reboots.
 /// - `io`      — VCU IO driver to actuate the relay.
-pub async fn check_for_immobilize_request<N: NvmcProvider, I: VcuIo>(
-    storage: &mut crate::application_data::Storage<N>,
+pub async fn check_for_immobilize_request<S: AppStorage<ApplicationData>, I: VcuIo>(
+    storage: &mut S,
     io: &mut I,
-) where
-    N: embedded_storage::nor_flash::NorFlash,
-    N::Error: defmt::Format,
-{
+) {
     let mut pending_lock_request = PENDING_LOCK_REQUEST.lock().await;
 
     let Some(lock) = *pending_lock_request else {
         return; // nothing pending
     };
 
-    // Safety gate (currently bypassed until GNSS is wired).
-    // TODO: re-enable once SharedGnssState or similar is in place.
-    // if lock && !safe_to_immobilize().await {
-    //     defmt::warn!("Immobilizer: not safe to lock, deferring...");
-    //     return;
-    // }
+    if lock && !safe_to_immobilize().await {
+        defmt::warn!("Immobilizer: not safe to lock, deferring...");
+        return;
+    }
 
     // Persist the new lock state to flash.
-    let mut data = storage.read_application_data();
+    let mut data = storage.read_application_data().unwrap_or_default();
     data.lock_status = lock;
     if storage.write_application_data(&data).is_err() {
         defmt::error!("Immobilizer: failed to persist lock state");
@@ -203,32 +196,48 @@ pub async fn check_for_immobilize_request<N: NvmcProvider, I: VcuIo>(
 /// Returns `false` if the vehicle has recently moved (accelerometer interrupt
 /// or GPS speed above threshold). Returns `true` if the vehicle has been
 /// stationary long enough.
-///
-/// # TODO
-///
-/// GPS speed check references `LAST_GPS` which is not yet defined in this
-/// workspace. The accelerometer path compiles correctly. The full GPS path
-/// must be re-enabled once a shared GNSS state primitive exists.
 pub async fn safe_to_immobilize() -> bool {
     let config = IMMOBILIZER_CONFIG.lock().await;
 
-    match &*LAST_ACCELEROMETER_INTERRUPT.lock().await {
-        Some(last_interrupt) => {
-            let time_since_interrupt = Instant::now().duration_since(*last_interrupt);
-            if time_since_interrupt < config.time_since_accelerometer_interrupt {
+    // Accelerometer guard.
+    if let Some(last_interrupt) = *LAST_ACCELEROMETER_INTERRUPT.lock().await {
+        let time_since_interrupt = Instant::now().duration_since(last_interrupt);
+        if time_since_interrupt < config.time_since_accelerometer_interrupt {
+            defmt::info!(
+                "Immobilizer: recent accelerometer interrupt ({}s ago) — deferring",
+                time_since_interrupt.as_secs()
+            );
+            return false;
+        }
+    }
+
+    // GNSS speed guard.
+    let gnss_fix = LAST_GNSS.lock().await.clone();
+    match gnss_fix {
+        Some(fix) => {
+            SPEED_BELOW_THRESHOLD_TRACKER
+                .update(fix.speed_kmh, config.speed_threshold)
+                .await;
+            if fix.speed_kmh >= config.speed_threshold {
                 defmt::info!(
-                    "Immobilizer: recent accelerometer interrupt ({}s ago) — deferring",
-                    time_since_interrupt.as_secs()
+                    "Immobilizer: speed {=f32} km/h >= threshold {=f32} — deferring",
+                    fix.speed_kmh,
+                    config.speed_threshold
                 );
+                return false;
+            }
+            if !SPEED_BELOW_THRESHOLD_TRACKER
+                .has_been_below_threshold_for(config.speed_threshold_duration)
+                .await
+            {
+                defmt::info!("Immobilizer: speed below threshold but not long enough — deferring");
                 return false;
             }
         }
         None => {
-            // No accelerometer interrupt on record.
-            // TODO: fall back to GPS speed check via SharedGnssState once it exists.
-            defmt::info!(
-                "Immobilizer: no accelerometer data available, assuming safe to immobilize"
-            );
+            // No GNSS fix yet — fall through to allow locking.
+            // The accelerometer guard above provides a safety backstop.
+            defmt::info!("Immobilizer: no GNSS fix available, relying on accelerometer guard");
         }
     }
 

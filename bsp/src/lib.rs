@@ -22,7 +22,8 @@
 //! | `sensor` | `Temperature`      | MCU die temperature                          |
 //! | `system` | `Lifecycle`        | Watchdog feed and soft reset                 |
 //! | `rtc`    | `RealTimeClock`    | Persistent wall-clock time                  |
-//! | `motion` | `Accelerometer`    | Motion detection and harsh driving events    |
+//! | `motion`   | `Accelerometer`    | Motion detection and harsh driving events    |
+//! | `storage`  | `AppStorage`       | Persistent application data (flash)          |
 
 #![no_std]
 
@@ -35,4 +36,5 @@ pub mod led;
 pub mod motion;
 pub mod rtc;
 pub mod sensor;
+pub mod storage;
 pub mod system;

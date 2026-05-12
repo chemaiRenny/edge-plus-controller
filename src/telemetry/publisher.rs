@@ -51,10 +51,15 @@
 
 use crate::application_data::SharedVehicleState;
 use crate::control::immobilizer::{LockReason, LAST_LOCK_REASON, PENDING_LOCK_REQUEST};
+use crate::telemetry::client::ElevateClient;
 use crate::telemetry::telemetry_context::TelemetryContext;
 use bsp::comms::CellularModem;
 use elevate_characteristics::core::OperatingMode;
-use elevate_characteristics_roam::{Ignition, LockState, LockStatus, Roam, SetLock, Tamper};
+use elevate_characteristics_roam::{Ignition, LockState, Roam, SetLock, Tamper};
+use elevate_protocol::crypto::{AesCrypto, Iv, Nonce, Psk};
+use elevate_protocol::v2;
+use memory_layout::provisioning::ProvisionInfo;
+
 #[derive(Debug)]
 pub enum ClientError {
     UnexpectedEof,
@@ -155,6 +160,10 @@ pub struct Publisher<M: CellularModem> {
         1, // max subscribers
         1, // max publishers
     >,
+
+    /// Factory-provisioned device identity (device ID, PSK, cloud URL).
+    /// `None` on simulation and STM32 builds.
+    pub provisioning_info: Option<ProvisionInfo>,
 }
 
 impl<M: CellularModem> Publisher<M> {
@@ -174,10 +183,12 @@ impl<M: CellularModem> Publisher<M> {
             1,
             1,
         >,
+        provisioning_info: Option<ProvisionInfo>,
     ) -> Self {
         Self {
             telemetry_ctx,
             state_sub,
+            provisioning_info,
         }
     }
 
@@ -212,37 +223,125 @@ impl<M: CellularModem> Publisher<M> {
         defmt::info!("Publisher: registered on network");
 
         // Step 2: Read the most recent vehicle state snapshot.
-        //
-        // `try_next_message_pure` returns `None` if no new state has arrived
-        // since the last read. In that case we continue with the previous value
-        // or an empty snapshot.
         let state = self
             .state_sub
             .try_next_message_pure()
             .unwrap_or_default();
 
-        // Step 3: Serialise the vehicle state into the publish buffer.
-        let mut publish_buffer = [0u8; 896]; // MAX_PUBLISH_BUFFER_SIZE
-        let mut offset = 0usize;
-        offset += collect_shared_state_bytes(&state, &mut publish_buffer[offset..])
+        // Step 3: Update event trackers (side-effect of serialisation helper).
+        let mut publish_buffer = [0u8; 896];
+        let offset = collect_shared_state_bytes(&state, &mut publish_buffer)
             .await
             .unwrap_or(0);
 
         defmt::info!("Publisher: payload assembled ({} bytes)", offset);
 
-        // Step 4: TODO — connect ElevateClient and transmit.
+        // Step 4: Connect to Elevate broker and publish each characteristic.
         //
-        // let (crypto, nonce) = gen_crypto(&self.telemetry_ctx.provisioning_info);
-        // let client = ElevateClient::connect(
-        //     &mut self.telemetry_ctx.modem,
-        //     &self.telemetry_ctx.url,
-        //     8923,
-        //     device_id,
-        //     nonce,
-        //     crypto,
-        //     /* subscribe_to_requests: */ true,
-        // ).await?;
-        // client.send_bytes(&publish_buffer[..offset]).await?;
+        // Extract all provisioning fields into owned/Copy values first so we
+        // can later take `&mut self.telemetry_ctx.modem` without a borrow
+        // conflict on `self.provisioning_info`.
+        let cloud_info = self.provisioning_info.as_ref().map(|p| {
+            let device_id = p.device_id;
+            let mut psk_bytes = [0u8; 32];
+            psk_bytes.copy_from_slice(&**p.psk);
+            let url: heapless::String<35> = p.url.clone();
+            (device_id, psk_bytes, url)
+        });
+
+        if let Some((device_id, psk_bytes, url)) = cloud_info {
+            let timestamp = self.telemetry_ctx.modem.get_timestamp().await.ok();
+
+            // Nonce derived from uptime (Phase 6 pragmatism; RNG deferred to Phase 7).
+            let micros = embassy_time::Instant::now().as_micros();
+            let mut nonce_bytes = [0u8; 32];
+            nonce_bytes[..8].copy_from_slice(&micros.to_le_bytes());
+            let mut seed_bytes = [0u8; 16];
+            seed_bytes[..8].copy_from_slice(&micros.wrapping_add(1).to_le_bytes());
+
+            let nonce = Nonce::from(&nonce_bytes);
+            let seed  = Iv::from(&seed_bytes);
+            let psk   = Psk::from(&psk_bytes);
+            let crypto = AesCrypto::new(&psk, nonce, seed)
+                .map_err(|_| ClientError::UnexpectedEof)?;
+
+            let stream = self
+                .telemetry_ctx
+                .modem
+                .connect_tcp(url.as_str(), 8888)
+                .await
+                .map_err(|_| ClientError::UnexpectedEof)?;
+
+            let mut client =
+                ElevateClient::connect_stream(stream, device_id, nonce_bytes, crypto)
+                    .await
+                    .map_err(|_| ClientError::UnexpectedEof)?;
+
+            defmt::info!("Publisher: cloud session established, publishing...");
+
+            // Reusable scratch buffer for msgpack encoding of each characteristic.
+            let mut tmp = [0u8; 128];
+
+            macro_rules! publish_field {
+                ($field:expr, $char_id:expr) => {
+                    if let Some(ref val) = $field {
+                        let len = msgpck_rs::pack_slice(&mut tmp[1..], val).unwrap_or(0);
+                        if len > 0 {
+                            tmp[0] = 0x91; // FixArray(1) - rmp_serde enum compatibility
+                            let msg = v2::Message::from_payload(v2::Payload::Publish(
+                                v2::Publish {
+                                    characteristic_id: $char_id,
+                                    payload: &tmp[..len + 1],
+                                    timestamp,
+                                },
+                            ));
+                            client
+                                .send(&msg)
+                                .await
+                                .map_err(|_| ClientError::UnexpectedEof)?;
+                        }
+                    }
+                };
+            }
+
+            publish_field!(state.screen_stats,       350u16);
+            publish_field!(state.ctrl_disp,          351u16);
+            publish_field!(state.controller_status,  352u16);
+            publish_field!(state.battery_charge,     354u16);
+            publish_field!(state.battery_health,     355u16);
+            publish_field!(state.battery_details,    356u16);
+            publish_field!(state.battery_meta,       357u16);
+            publish_field!(state.battery_ntc,        358u16);
+            publish_field!(state.battery_cell_volts, 359u16);
+            publish_field!(state.battery_soc_temp,   363u16);
+            publish_field!(state.battery_serial,     364u16);
+            publish_field!(state.ignition,           361u16);
+            publish_field!(state.lock_status,        360u16);
+            publish_field!(state.tamper,             362u16);
+
+            defmt::info!("Publisher: all characteristics sent");
+
+            // Step 4.5: Wait 5 seconds to process inbound server messages.
+            // This ensures our outgoing publishes are flushed over TCP, and allows
+            // us to catch pending OTA commands or lock requests from the server.
+            let timeout = embassy_time::Duration::from_secs(5);
+            let _ = embassy_time::with_timeout(timeout, async {
+                loop {
+                    match client.receive().await {
+                        Ok(msg) => {
+                            defmt::info!("Publisher: received server message: {:?}", defmt::Debug2Format(&msg.payload()));
+                            if let v2::Payload::DeviceRequest(req) = msg.payload() {
+                                let _ = handle_lock_request(Roam::Lock, req.payload).await;
+                            }
+                        }
+                        Err(e) => {
+                            defmt::warn!("Publisher: receive loop ended: {:?}", e);
+                            break;
+                        }
+                    }
+                }
+            }).await;
+        }
 
         // Step 5: Deactivate modem to conserve power between cycles.
         let _ = self.telemetry_ctx.modem.deactivate().await;

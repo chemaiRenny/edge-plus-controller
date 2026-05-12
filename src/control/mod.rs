@@ -15,6 +15,7 @@
 //! | `control_context` | Domain context type bundling CAN + IO resources    |
 
 pub mod can_logic;
+pub mod can_poll;
 pub mod control_context;
 pub mod immobilizer;
 pub mod vcu_service;

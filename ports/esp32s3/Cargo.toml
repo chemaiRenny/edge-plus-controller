@@ -42,9 +42,24 @@ static_cell = { version = "2.1.0", features = ["nightly"] }
 # ── Board Definitions ─────────────────────────────────────────────────────────
 elevate-board-esp = { git = "https://thetc.dev/elevate/shared/esp/board.git", branch = "roam" }
 
+# ── Provisioning layout (for Esp32Storage::read_provision_info) ───────────────
+memory-layout = { registry = "elevate-shared", version = "1.1.0", features = ["defmt"] }
+
+# ── Serialisation (for Esp32Storage<T: MsgPack + MsgUnpack>) ─────────────────
+msgpck-rs = { registry = "ttc-shared", version = "0.3", default-features = false }
+
 # ── Modem driver (Phase 4) ────────────────────────────────────────────────────
 eg915u = { registry = "elevate-shared", version = "0.1" }
 elevate-firmware-esp = { git = "https://thetc.dev/elevate/shared/core/esp-firmware.git", branch = "roam", default-features = false, features = ["eg915u"] }
+
+# ── OTA (Phase 7) ─────────────────────────────────────────────────────────────
+esp-hal-ota = { version = "=0.4.4", features = ["esp32s3"] }
+
+# ── GNSS (Phase 8) ────────────────────────────────────────────────────────────
+lc760z = { git = "https://thetc.dev/elevate/shared/core/lc760z.git" }
+
+# ── Accelerometer (Phase 9) ───────────────────────────────────────────────────
+lis2dh12 = { registry = "ttc-shared", version = "0.8.1", features = ["async"] }
 # defmt 0.3 is required so the pump_task! macro (from eg915u) can resolve
 # `defmt::error!` in this crate's expansion context. Must stay at 0.3.x to
 # match the workspace pin and eg915u's version; never upgrade to 1.x here.

@@ -15,7 +15,6 @@
 #[cfg(feature = "arb")]
 use arbitrary::{Arbitrary, Unstructured};
 use bitvec::prelude::*;
-use core::ops::BitOr;
 
 /// All messages
 #[derive(Clone)]

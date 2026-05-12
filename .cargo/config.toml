@@ -13,12 +13,13 @@ git-fetch-with-cli = true
 # to the ESP32-S3 target; the sim port (x86_64) must not rebuild core.
 build-esp   = "build --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
 flash-esp   = "run   --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
-# STM32F105RB VCU board
-build-stm32 = "build --features port-stm32   --target thumbv7m-none-eabi --release"
-flash-stm32 = "run   --features port-stm32   --target thumbv7m-none-eabi --release"
+# STM32F105RB
+build-stm32f105rb = "build --features port-stm32f105rb --target thumbv7m-none-eabi --release -Z build-std=core"
+flash-stm32f105rb = "run   --features port-stm32f105rb --target thumbv7m-none-eabi --release -Z build-std=core"
 # Linux simulation (no hardware required)
-build-sim   = "build --features port-sim"
-check-sim   = "check --features port-sim"
+build-sim   = "build --features port-sim --target x86_64-unknown-linux-gnu"
+check-sim   = "check --features port-sim --target x86_64-unknown-linux-gnu"
+run-sim     = "run   --features port-sim --target x86_64-unknown-linux-gnu"
 xtask = "run --target=x86_64-unknown-linux-gnu --manifest-path=./xtask/Cargo.toml --"
 
 # ── STM32F105RB (VCU board) ───────────────────────────────────────────────────
@@ -32,12 +33,14 @@ rustflags = [
 ]
 
 # ── ESP32-S3 (roam-edge-xl PCB) ───────────────────────────────────────────────
-# NOTE: The esp toolchain is required for this target.
-# Either cd into ports/esp32s3/ (which has its own rust-toolchain.toml)
-# or install espup and run `rustup override set esp` in this directory.
+# The workspace rust-toolchain.toml uses channel = "esp" (Espressif fork), so
+# `cargo build-esp` works directly without any override or Makefile wrapper.
 [target.xtensa-esp32s3-none-elf]
 runner = "espflash flash --partition-table ./partition-table.csv --erase-parts otadata --monitor -L defmt"
-rustflags = ["-C", "link-arg=-nostartfiles"]
+# Use the espressif tools GCC from PATH (added by export-esp.sh in .zshrc/.bashrc)
+# rather than the bundled esp toolchain GCC whose ld segfaults on large link jobs.
+linker = "rust-lld"
+rustflags = ["-C", "link-arg=-Tdefmt.x"]
 
 [build]
 # Default target for cargo check / cargo build without --target flag.

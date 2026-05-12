@@ -38,3 +38,17 @@ pub trait GnssReceiver {
     /// Returns `Err` if the module fails to respond or the data is corrupt.
     fn get_fix(&mut self) -> impl Future<Output = Result<GnssFix, Self::Error>>;
 }
+
+/// No-op GNSS receiver for platforms without GNSS hardware.
+///
+/// `get_fix` never resolves — the GNSS task loop idles permanently without
+/// consuming CPU. Used on STM32 and simulation builds.
+pub struct NullGnss;
+
+impl GnssReceiver for NullGnss {
+    type Error = core::convert::Infallible;
+
+    async fn get_fix(&mut self) -> Result<GnssFix, Self::Error> {
+        core::future::pending().await
+    }
+}

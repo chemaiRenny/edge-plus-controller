@@ -20,6 +20,8 @@ pub struct CanFrame {
     pub id: u32,
     /// True if `id` is a 29-bit extended ID, false for 11-bit standard.
     pub is_extended: bool,
+    /// True for a Remote Transmission Request (RTR) frame; false for a data frame.
+    pub is_remote: bool,
     /// Frame payload (up to 8 bytes for classic CAN).
     pub data: [u8; 8],
     /// Data Length Code — number of valid bytes in `data`.

@@ -11,24 +11,37 @@
 //! | TWAI0    | TWAI0        | 2     | CAN Bus @ 500 kbit/s             |
 //! | UART0    | UART0        | 4     | Cellular modem AT commands       |
 //! | GPIO     | Various      | 3     | Ignition, tamper, relay          |
+//! | I2C0     | I2C0         | 9     | LIS2DH12 accelerometer           |
+//! | GPIO38   | Input        | 9     | LIS2DH12 INT1 interrupt          |
 
 #![no_std]
 // RPITIT (`impl Trait` in trait method return positions) and the
 // `embassy_executor::task` macro both require this nightly feature.
 #![feature(impl_trait_in_assoc_type)]
 
-use bsp::can::{CanBus, CanFrame};
-use bsp::comms::{CellularModem, SimStatus};
-use bsp::io::VcuIo;
 
-use eg915u::modem::Modem;
+use bsp::can::{CanBus, CanFrame};
+use bsp::comms::{CellularModem, ReceivedSms, SimStatus, SmsHandler};
+use bsp::gnss::{GnssFix, GnssReceiver};
+use bsp::io::VcuIo;
+use bsp::motion::{AccelEvent, Accelerometer, HarshEvent, HarshEventKind};
+use bsp::storage::AppStorage;
+
+use eg915u::modem::{Modem, SmsStream as Eg915uSmsStream};
 use elevate_board_esp::boards::a4c::{Board, ImmobilizePin};
 use elevate_firmware_esp::modem::{ModemPins, UarteComponents};
+use elevate_firmware_esp::storage::ApplicationStorage;
+use lc760z::Lc760z;
+use lis2dh12::asynch::Lis2dh12 as Lis2dh12Driver;
+use lis2dh12::{Aoi6d, Mode, Odr, SlaveAddr};
+use memory_layout::provisioning::ProvisionInfo;
+use msgpck_rs::{MsgPack, MsgUnpack};
 use embassy_executor::Spawner;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embedded_can::Frame as _;
 use esp_hal::gpio::Input;
+use esp_hal::i2c::master::I2c;
 use esp_hal::timer::timg::TimerGroup;
 use esp_hal::twai::{BaudRate, EspTwaiFrame, TwaiConfiguration, TwaiMode, TwaiRx, TwaiTx};
 use esp_hal::Async;
@@ -75,7 +88,11 @@ fn can_to_esp(frame: CanFrame) -> Option<EspTwaiFrame> {
     } else {
         esp_hal::twai::StandardId::new(frame.id as u16)?.into()
     };
-    EspTwaiFrame::new(id, &frame.data[..frame.dlc])
+    if frame.is_remote {
+        EspTwaiFrame::new_remote(id, frame.dlc)
+    } else {
+        EspTwaiFrame::new(id, &frame.data[..frame.dlc])
+    }
 }
 
 fn esp_to_can(frame: EspTwaiFrame) -> CanFrame {
@@ -83,11 +100,12 @@ fn esp_to_can(frame: EspTwaiFrame) -> CanFrame {
         embedded_can::Id::Standard(s) => (s.as_raw() as u32, false),
         embedded_can::Id::Extended(e) => (e.as_raw(), true),
     };
+    let is_remote = frame.is_remote_frame();
     let src = frame.data();
     let dlc = src.len().min(8);
     let mut data = [0u8; 8];
     data[..dlc].copy_from_slice(&src[..dlc]);
-    CanFrame { id, is_extended, data, dlc }
+    CanFrame { id, is_extended, is_remote, data, dlc }
 }
 
 // ─── Modem ────────────────────────────────────────────────────────────────────
@@ -102,6 +120,7 @@ pub struct Esp32S3Modem {
 
 impl CellularModem for Esp32S3Modem {
     type Error = ();
+    type TcpStream = eg915u::tcp::TcpStream<'static>;
 
     async fn activate(&mut self) -> Result<(), ()> {
         self.inner.activate().await.map_err(|_| ())
@@ -126,6 +145,43 @@ impl CellularModem for Esp32S3Modem {
             Err(_) => Ok(SimStatus::NotDetected),
         }
     }
+
+    async fn connect_tcp(&mut self, host: &str, port: u16) -> Result<eg915u::tcp::TcpStream<'static>, ()> {
+        self.inner.connect_tcp(host, port).await.map_err(|_| ())
+    }
+
+    async fn get_timestamp(&mut self) -> Result<i64, ()> {
+        // TODO: implement via AT+CCLK
+        Err(())
+    }
+}
+
+// ─── SMS Stream ───────────────────────────────────────────────────────────────
+
+/// Independent SMS receive/reply handle for the ESP32-S3.
+///
+/// Shares the EG915U's internal `CommandRunner` (async mutex) with
+/// [`Esp32S3Modem`], so both can run concurrently without an external lock.
+/// Inbound SMS indices are buffered by the modem pump task, so no messages
+/// are lost while the publisher holds the AT command channel.
+pub struct Esp32S3SmsStream {
+    inner: Eg915uSmsStream<'static>,
+}
+
+impl SmsHandler for Esp32S3SmsStream {
+    type Error = ();
+
+    async fn wait_for_sms(&mut self) -> Result<ReceivedSms, ()> {
+        let sms = self.inner.read_sms().await.map_err(|_| ())?;
+        Ok(ReceivedSms {
+            sender:  sms.sender,
+            message: sms.message,
+        })
+    }
+
+    async fn send_sms(&mut self, to: &str, message: &str) -> Result<(), ()> {
+        self.inner.send_sms(to, message).await.map_err(|_| ())
+    }
 }
 
 // ─── CAN Bus ──────────────────────────────────────────────────────────────────
@@ -134,7 +190,8 @@ impl CellularModem for Esp32S3Modem {
 ///
 /// Delegates all I/O to the static [`CAN_INBOX`]/[`CAN_OUTBOX`] channels
 /// that are fed by [`can_rx_task`] and [`can_tx_task`] spawned in
-/// [`init_hardware`].
+/// [`init_hardware`]. Unit struct — `Clone + Copy` are free.
+#[derive(Clone, Copy)]
 pub struct Esp32S3CanBus;
 
 impl CanBus for Esp32S3CanBus {
@@ -200,6 +257,109 @@ impl VcuIo for Esp32S3VcuIo {
     }
 }
 
+// ─── GNSS ─────────────────────────────────────────────────────────────────────
+
+/// Concrete GNSS driver for the ESP32-S3.
+///
+/// Wraps the LC760z NMEA module connected on UART1 of the roam-edge-xl a4c
+/// board. `get_fix` blocks until the module delivers a valid RMC+GGA pair.
+pub struct Esp32S3Gnss {
+    inner: Lc760z,
+}
+
+impl GnssReceiver for Esp32S3Gnss {
+    type Error = ();
+
+    async fn get_fix(&mut self) -> Result<GnssFix, ()> {
+        // lc760z::Lc760z::get_gnss() only resolves when the module has a valid
+        // RMC+GGA fix (status 'A', quality > 0), so fix_quality is always 1.
+        let gnss = self.inner.get_gnss().await.map_err(|_| ())?;
+        Ok(GnssFix {
+            latitude:   gnss.latitude,
+            longitude:  gnss.longitude,
+            speed_kmh:  gnss.speed,
+            altitude_m: gnss.altitude,
+            fix_quality: 1,
+            hdop:       gnss.hdop,
+        })
+    }
+}
+
+// ─── Accelerometer ────────────────────────────────────────────────────────────
+
+/// Concrete accelerometer driver for the ESP32-S3.
+///
+/// Wraps the LIS2DH12 connected via I²C0 (SDA=GPIO14, SCL=GPIO15) with its
+/// interrupt line on GPIO38. `wait_for_event` waits for INT1 to go high, reads
+/// the acceleration vector, and classifies the event as Motion or Harsh.
+///
+/// Harsh thresholds (default factory values, mg):
+/// - Acceleration: 300 mg (0.30 g)
+/// - Braking:      400 mg (0.40 g)
+/// - Cornering:    350 mg (0.35 g)
+pub struct Esp32S3Accel {
+    inner:   Option<Lis2dh12Driver<I2c<'static, Async>>>,
+    int_pin: Input<'static>,
+}
+
+impl Accelerometer for Esp32S3Accel {
+    type Error = ();
+
+    async fn wait_for_event(&mut self) -> Result<AccelEvent, ()> {
+        let Some(inner) = self.inner.as_mut() else {
+            core::future::pending::<()>().await;
+            unreachable!()
+        };
+
+        self.int_pin.wait_for_rising_edge().await;
+
+        let raw = inner.accel_raw().await.map_err(|_| ())?;
+
+        // Clear the latched INT1 source so the pin de-asserts.
+        {
+            let _ = inner.int1().get_src().await;
+        }
+
+        // Normal mode ±2g: 10-bit values left-justified in 16-bit register.
+        // Sensitivity = 4 mg/digit (right-shifted by 6).
+        const LSB_G: f32 = 4.0 / 1000.0;
+        let x_g = ((raw.x >> 6) as f32) * LSB_G;
+        let y_g = ((raw.y >> 6) as f32) * LSB_G;
+
+        // Y-axis: longitudinal (braking/acceleration); X-axis: lateral (cornering).
+        let longitudinal_g = y_g.abs();
+        let lateral_g = x_g.abs();
+
+        const ACCEL_G: f32  = 0.30;
+        const BRAKE_G: f32  = 0.40;
+        const CORNER_G: f32 = 0.35;
+
+        if lateral_g > CORNER_G {
+            return Ok(AccelEvent::Harsh(HarshEvent {
+                kind: HarshEventKind::Cornering,
+                longitudinal_g,
+                lateral_g,
+            }));
+        }
+        if longitudinal_g > BRAKE_G && y_g < 0.0 {
+            return Ok(AccelEvent::Harsh(HarshEvent {
+                kind: HarshEventKind::Braking,
+                longitudinal_g,
+                lateral_g,
+            }));
+        }
+        if longitudinal_g > ACCEL_G {
+            return Ok(AccelEvent::Harsh(HarshEvent {
+                kind: HarshEventKind::Acceleration,
+                longitudinal_g,
+                lateral_g,
+            }));
+        }
+
+        Ok(AccelEvent::Motion)
+    }
+}
+
 // ─── Hardware Bundle ──────────────────────────────────────────────────────────
 
 /// Owned bundle of all ESP32-S3 hardware drivers.
@@ -208,8 +368,11 @@ impl VcuIo for Esp32S3VcuIo {
 /// decomposed into the three domain contexts.
 pub struct Esp32S3Hardware {
     pub modem:   Esp32S3Modem,
+    pub sms:     Esp32S3SmsStream,
     pub can_bus: Esp32S3CanBus,
     pub vcu_io:  Esp32S3VcuIo,
+    pub gnss:    Esp32S3Gnss,
+    pub accel:   Esp32S3Accel,
 }
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
@@ -259,18 +422,118 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32S3Hardware {
         config: esp_hal::uart::Config::default(),
     };
 
-    let modem_inner = eg915u::spawn_modem!(
+    let mut modem_inner = eg915u::spawn_modem!(
         &spawner,
         UarteComponents as uarte_components,
         board.modem_pins,
     );
 
+    // Split the SMS stream before wrapping the modem. Both share the internal
+    // CommandRunner (async mutex) so they can run concurrently without an
+    // external lock. The SmsSignal is not used — SMS availability is tracked
+    // by the sms_indices channel buffer inside the stream itself.
+    let (sms_stream, _sms_signal) = modem_inner.get_sms_stream().await;
+
+    // GNSS: LC760z on UART1, powered via GPIO46 (gnss_en, active-high).
+    let uart1 = esp_hal::uart::Uart::new(board.UART1, Default::default())
+        .expect("UART1 init failed")
+        .with_rx(board.gnss_pins.rx)
+        .with_tx(board.gnss_pins.tx)
+        .into_async();
+
+    let gnss = Lc760z::new(uart1, board.gnss_en, spawner)
+        .await
+        .expect("LC760z init failed");
+
+    // Accelerometer: LIS2DH12 on I2C0 (SDA=GPIO14, SCL=GPIO15), INT1=GPIO38.
+    let i2c = esp_hal::i2c::master::I2c::new(
+        board.I2C0,
+        esp_hal::i2c::master::Config::default(),
+    )
+    .expect("I2C0 init failed")
+    .with_sda(board.i2c_pins.sda)
+    .with_scl(board.i2c_pins.scl)
+    .into_async();
+
+    let accel_inner = match Lis2dh12Driver::new(i2c, SlaveAddr::Alternative(true)).await {
+        Ok(mut accel) => {
+            let _ = accel.set_mode(Mode::Normal).await;
+            let _ = accel.set_odr(Odr::Hz100).await;
+            let _ = accel.enable_axis((true, true, true)).await;
+            let _ = accel.enable_lir_int1(true).await;
+            let _ = accel.enable_i1_ia1(true).await;
+            {
+                let mut int1 = accel.int1();
+                let _ = int1.set_mode(Aoi6d::Or).await;
+                let _ = int1.enable_high((true, true, true)).await;
+                let _ = int1.set_ths(0x10).await; // ~250 mg threshold
+                let _ = int1.set_duration(0x00).await;
+            }
+            Some(accel)
+        }
+        Err(_) => {
+            defmt::warn!("LIS2DH12 init failed, accelerometer disabled");
+            None
+        }
+    };
+
     Esp32S3Hardware {
         modem:   Esp32S3Modem { inner: modem_inner },
+        sms:     Esp32S3SmsStream { inner: sms_stream },
         can_bus: Esp32S3CanBus,
         vcu_io:  Esp32S3VcuIo {
             ignition:       board.ignition_pin,
             immobilize_pin: board.immobilize_pin,
         },
+        gnss:  Esp32S3Gnss { inner: gnss },
+        accel: Esp32S3Accel {
+            inner:   accel_inner,
+            int_pin: board.accelerometer_int,
+        },
+    }
+}
+
+// ─── Flash Storage ────────────────────────────────────────────────────────────
+
+/// ESP32-S3 flash storage backend.
+///
+/// Wraps [`elevate_firmware_esp::storage::ApplicationStorage`] which reads and
+/// writes msgpack-encoded data to a dedicated SPI flash partition on the
+/// roam-edge-xl PCB.
+///
+/// `T` is typically `ApplicationData` from the main crate, bound here only
+/// generically so this port does not need to import it directly.
+pub struct Esp32Storage<T: MsgPack + for<'a> MsgUnpack<'a> + Default>(ApplicationStorage<T>);
+
+impl<T: MsgPack + for<'a> MsgUnpack<'a> + Default> Esp32Storage<T> {
+    /// Create a new storage instance, opening the flash partition.
+    pub fn new() -> Self {
+        Self(ApplicationStorage::new())
+    }
+
+    /// Read provisioning info (device ID, PSK, cloud URL) from the dedicated
+    /// provisioning flash partition.
+    ///
+    /// Returns `None` if the partition is blank or the data is unreadable.
+    pub fn read_provision_info(&mut self) -> Option<ProvisionInfo> {
+        self.0.read_provision_info()
+    }
+}
+
+impl<T: MsgPack + for<'a> MsgUnpack<'a> + Default> Default for Esp32Storage<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T: MsgPack + for<'a> MsgUnpack<'a> + Default> AppStorage<T> for Esp32Storage<T> {
+    type Error = ();
+
+    fn read_application_data(&mut self) -> Result<T, ()> {
+        self.0.read_application_data().or_else(|_| Ok(T::default()))
+    }
+
+    fn write_application_data(&mut self, data: &T) -> Result<(), ()> {
+        self.0.write_application_data(data).map_err(|_| ())
     }
 }

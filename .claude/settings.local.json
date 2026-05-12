@@ -3,7 +3,9 @@
     "allow": [
       "Bash(cargo +esp check --features port-esp32s3 --target xtensa-esp32s3-none-elf)",
       "Bash(cargo +esp check --features port-esp32s3 --target xtensa-esp32s3-none-elf -Z build-std=core)",
-      "Bash(cargo check *)"
+      "Bash(cargo check *)",
+      "Bash(grep -r \"esp_app_desc\\\\|esp-bootloader\" /home/renny/Documents/Roam/projects/roam-edge-xl/ --include=\"*.toml\" --include=\"*.rs\" 2>/dev/null)",
+      "Read(//home/renny/Documents/Roam/projects/roam-edge-xl/**)"
     ]
   }
 }

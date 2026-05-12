@@ -1,82 +1,97 @@
 //! # App Context
 //!
 //! Bundles the globally-shared, non-hardware resources needed by both the
-//! telemetry and control services: persistent storage, OTA, and provisioning.
+//! telemetry and control services: persistent storage, OTA bank tracking, and
+//! provisioning identity.
 //!
 //! ## Ownership Model
 //!
 //! `AppContext` is created once in `main`, then passed **by value** into
-//! [`start_business_logic`][crate::start_business_logic]. It is then
-//! owned for its full lifetime by the publisher loop.
+//! [`start_business_logic`][crate::start_business_logic]. It is then owned
+//! for its full lifetime by the publisher loop.
 //!
-//! ## Generic Parameters
+//! ## Generic Parameter
 //!
-//! | Parameter | Bound                               | Description                          |
-//! |-----------|-------------------------------------|--------------------------------------|
-//! | `N`       | `bootloader_interface::NvmcProvider`| The on-chip flash driver             |
-//! | `SPI`     | *(unconstrained)*                   | Placeholder for future external flash|
-//!
-//! ## TODO
-//!
-//! - [ ] Add `OtaHandler` once `ota` is decoupled from nRF deps
-//! - [ ] Add `ExternalFlash<SPI>` for OTA chunk storage
-//! - [ ] Add `GnssOdometer` behind a `Mutex<CriticalSectionRawMutex, GnssOdometer>`
-//!       for odometer persistence from both the publisher and the VCU service
+//! | Parameter | Bound                                        | Description                   |
+//! |-----------|----------------------------------------------|-------------------------------|
+//! | `S`       | `AppStorage<ApplicationData>`                | Platform flash storage driver |
 
-use crate::application_data::Storage;
-use bootloader_interface::NvmcProvider;
+use bsp::storage::AppStorage;
+use crate::application_data::ApplicationData;
 use elevate_characteristics::core::ApplicationBank;
 use memory_layout::provisioning::ProvisionInfo;
 
 /// Global application context — resources shared across service loops.
-///
-/// Contains everything that must outlive the individual services and that
-/// does not belong to a specific hardware driver (flash state, provisioning
-/// identity, OTA metadata).
-pub struct AppContext<N: NvmcProvider, SPI> {
-    /// Provisioning information (device ID, auth key, cloud URL).
-    ///
-    /// Written once at the factory and stored in a dedicated flash region.
-    /// Read-only at runtime.
-    pub provisioning_info: ProvisionInfo,
-
-    /// Persistent application data (lock state, asset tracker config, …).
-    ///
-    /// Serialised to flash via `bootloader_interface::Storage` which handles
-    /// CRC checksumming and wear-levelling automatically.
-    pub storage: Storage<N>,
+pub struct AppContext<S: AppStorage<ApplicationData>> {
+    /// Platform flash storage for [`ApplicationData`].
+    pub storage: S,
 
     /// The firmware bank that is currently executing.
     ///
-    /// Used by the OTA handler to know which bank to write the next image to
-    /// and by the publisher to include in `CoreVitals` telemetry.
+    /// Used by the publisher to include in `CoreVitals` telemetry and by the
+    /// OTA handler to know which bank to write the next image to.
     pub active_bank: ApplicationBank,
 
-    /// Phantom data reserving the `SPI` type parameter.
+    /// Factory-provisioned device identity (device ID, PSK, cloud URL).
     ///
-    /// Will be replaced by a concrete `ExternalFlash<SPI>` field once the OTA
-    /// pipeline is fully ported away from nRF-specific types.
-    _spi: core::marker::PhantomData<SPI>,
+    /// `Some` on the ESP32-S3 production build (read from SPI flash at boot).
+    /// `None` on simulation and STM32 builds where no provisioning flash exists.
+    pub provisioning_info: Option<ProvisionInfo>,
+
+    /// OTA handler — initialised at boot to mark the current bank as good and
+    /// held for the publisher to drive OTA chunk writes during a cloud session.
+    ///
+    /// Only present on the ESP32-S3 build where `esp_hal_ota` is available.
+    #[cfg(feature = "port-esp32s3")]
+    pub ota: Option<elevate_firmware_esp::ota::OtaHandler>,
+
+    /// Dedicated storage instance for OTA state persistence.
+    ///
+    /// Separate from `storage` so `OtaHandler::handle_ota_payload` can receive
+    /// a `&mut ApplicationStorage<ApplicationData>` while `storage` is
+    /// simultaneously used for app-data reads/writes.
+    ///
+    /// Both instances share the same underlying SPI flash hardware.
+    #[cfg(feature = "port-esp32s3")]
+    pub ota_storage: Option<elevate_firmware_esp::storage::ApplicationStorage<ApplicationData>>,
 }
 
-impl<N: NvmcProvider, SPI> AppContext<N, SPI> {
+impl<S: AppStorage<ApplicationData>> AppContext<S> {
     /// Construct a new `AppContext`.
     ///
     /// # Arguments
     ///
-    /// - `provisioning_info` — Factory-provisioned identity data.
-    /// - `storage`           — Initialised flash storage handle.
+    /// - `storage`           — Initialised platform storage handle.
     /// - `active_bank`       — The bank that booted (used for OTA targeting).
+    /// - `provisioning_info` — Factory provisioning data; `None` on sim/STM32.
     pub fn new(
-        provisioning_info: ProvisionInfo,
-        storage: Storage<N>,
+        storage: S,
         active_bank: ApplicationBank,
+        provisioning_info: Option<ProvisionInfo>,
     ) -> Self {
         Self {
-            provisioning_info,
             storage,
             active_bank,
-            _spi: core::marker::PhantomData,
+            provisioning_info,
+            #[cfg(feature = "port-esp32s3")]
+            ota: None,
+            #[cfg(feature = "port-esp32s3")]
+            ota_storage: None,
         }
+    }
+
+    /// Attach the OTA handler and its dedicated storage (ESP32-S3 only).
+    ///
+    /// Call this after `OtaHandler::new().await` succeeds, immediately before
+    /// passing `AppContext` to `start_business_logic`.
+    #[cfg(feature = "port-esp32s3")]
+    pub fn with_ota(
+        mut self,
+        ota: elevate_firmware_esp::ota::OtaHandler,
+        ota_storage: elevate_firmware_esp::storage::ApplicationStorage<ApplicationData>,
+    ) -> Self {
+        self.ota = Some(ota);
+        self.ota_storage = Some(ota_storage);
+        self
     }
 }

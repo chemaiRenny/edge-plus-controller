@@ -1,0 +1,115 @@
+//! # Publish Scheduler
+//!
+//! FSM that determines when to call [`Publisher::publish`] and with which
+//! [`OperatingMode`].
+//!
+//! ## State Transitions
+//!
+//! ```text
+//!  ┌─────────┐  motion detected  ┌─────────┐
+//!  │   LF    │ ────────────────► │   HF    │
+//!  │         │ ◄──────────────── │         │
+//!  └─────────┘  hf_timeout       └─────────┘
+//!       │
+//!       └──── enter_low_voltage() ────► LowVoltage
+//! ```
+//!
+//! ## Timing
+//!
+//! | Mode       | Publish interval            | Source field                       |
+//! |------------|-----------------------------|------------------------------------|
+//! | HF         | `high_frequency_vitals_update_rate` | default 10 s             |
+//! | LF         | `low_frequency_report_interval`     | default 8 h              |
+//! | LowVoltage | `low_frequency_report_interval`     | same as LF, reduced load |
+
+use crate::application_data::RoamConfig;
+use crate::control::immobilizer::LAST_ACCELEROMETER_INTERRUPT;
+use embassy_time::{Duration, Instant, Timer};
+use elevate_characteristics::core::OperatingMode;
+
+pub struct Scheduler {
+    mode:        OperatingMode,
+    /// How long to sleep between HF publish cycles.
+    hf_interval: Duration,
+    /// How long without motion before falling back from HF to LF.
+    hf_timeout:  Duration,
+    /// Full LF publish interval (also used for LowVoltage).
+    lf_interval: Duration,
+}
+
+impl Scheduler {
+    pub fn new(config: &RoamConfig) -> Self {
+        Self {
+            mode:        OperatingMode::LF,
+            hf_interval: Duration::from_secs(config.high_frequency_vitals_update_rate as u64),
+            hf_timeout:  Duration::from_secs(config.high_frequency_trigger_timeout as u64),
+            lf_interval: Duration::from_secs(config.low_frequency_report_interval as u64),
+        }
+    }
+
+    /// Force an immediate transition to HF mode (e.g. ignition-on event).
+    pub fn enter_hf(&mut self) {
+        if !matches!(self.mode, OperatingMode::HF) {
+            defmt::info!("Scheduler: → HF");
+            self.mode = OperatingMode::HF;
+        }
+    }
+
+    /// Transition to LowVoltage mode (caller monitors battery level).
+    pub fn enter_low_voltage(&mut self) {
+        defmt::info!("Scheduler: → LowVoltage");
+        self.mode = OperatingMode::LowVoltage;
+    }
+
+    /// Sleep until the next publish cycle is due, then return the current mode.
+    ///
+    /// **HF**: sleeps `hf_interval`, then checks `LAST_ACCELEROMETER_INTERRUPT`
+    /// and falls back to LF if the vehicle has been stationary for `hf_timeout`.
+    ///
+    /// **LF / LowVoltage**: sleeps up to `lf_interval`, waking every
+    /// `hf_interval` to poll for motion. Switches to HF immediately on motion.
+    pub async fn wait_for_next_cycle(&mut self) -> OperatingMode {
+        match self.mode {
+            OperatingMode::HF => {
+                Timer::after(self.hf_interval).await;
+                if !self.has_recent_motion().await {
+                    defmt::info!("Scheduler: no motion for {:?}s → LF", self.hf_timeout.as_secs());
+                    self.mode = OperatingMode::LF;
+                }
+            }
+            OperatingMode::LF | OperatingMode::LowVoltage => {
+                let deadline = Instant::now() + self.lf_interval;
+                loop {
+                    // Sleep for up to hf_interval, but not past the LF deadline.
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    let sleep = if remaining < self.hf_interval {
+                        remaining
+                    } else {
+                        self.hf_interval
+                    };
+                    Timer::after(sleep).await;
+
+                    if self.has_recent_motion().await {
+                        defmt::info!("Scheduler: motion detected → HF");
+                        self.mode = OperatingMode::HF;
+                        break;
+                    }
+
+                    if Instant::now() >= deadline {
+                        break;
+                    }
+                }
+            }
+        }
+
+        self.mode
+    }
+
+    async fn has_recent_motion(&self) -> bool {
+        let now = Instant::now();
+        match *LAST_ACCELEROMETER_INTERRUPT.lock().await {
+            Some(t) => now.duration_since(t) <= self.hf_timeout,
+            None    => false,
+        }
+    }
+}

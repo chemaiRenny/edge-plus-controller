@@ -18,8 +18,11 @@
 //! the *timing* or *electrical behaviour* of the system.
 
 use bsp::can::{CanBus, CanFrame};
-use bsp::comms::{CellularModem, SimStatus};
+use bsp::comms::{CellularModem, NullSmsStream, NullTcpStream, SimStatus};
+use bsp::gnss::NullGnss;
 use bsp::io::VcuIo;
+use bsp::motion::NullAccelerometer;
+use bsp::storage::AppStorage;
 
 // ─── Modem ────────────────────────────────────────────────────────────────────
 
@@ -29,7 +32,8 @@ use bsp::io::VcuIo;
 pub struct SimModem;
 
 impl CellularModem for SimModem {
-    type Error = core::convert::Infallible;
+    type Error = ();
+    type TcpStream = NullTcpStream;
 
     async fn activate(&mut self) -> Result<(), Self::Error> {
         Ok(())
@@ -48,8 +52,15 @@ impl CellularModem for SimModem {
     }
 
     async fn check_sim_status(&mut self) -> Result<SimStatus, Self::Error> {
-        // Simulation always reports SIM as ready.
         Ok(SimStatus::Ready)
+    }
+
+    async fn connect_tcp(&mut self, _host: &str, _port: u16) -> Result<NullTcpStream, ()> {
+        Err(())
+    }
+
+    async fn get_timestamp(&mut self) -> Result<i64, ()> {
+        Err(())
     }
 }
 
@@ -57,20 +68,21 @@ impl CellularModem for SimModem {
 
 /// A no-op CAN bus for simulation.
 ///
-/// `receive` blocks indefinitely (pending future). `send` succeeds immediately.
+/// `receive` parks the task indefinitely. `send` succeeds immediately.
 /// In real tests, replace this with a channel-backed implementation.
+#[derive(Clone, Copy)]
 pub struct SimCanBus;
 
 impl CanBus for SimCanBus {
-    type Error = core::convert::Infallible;
+    // () implements defmt::Format, satisfying the start_business_logic bound.
+    type Error = ();
 
-    async fn send(&self, _frame: CanFrame) -> Result<(), Self::Error> {
+    async fn send(&self, _frame: CanFrame) -> Result<(), ()> {
         Ok(())
     }
 
-    async fn receive(&self) -> Result<CanFrame, Self::Error> {
-        // In simulation, park the task — nothing will ever arrive unless
-        // the test injects frames via a different mechanism.
+    async fn receive(&self) -> Result<CanFrame, ()> {
+        // Park the task — nothing will arrive unless a test injects frames.
         core::future::pending().await
     }
 }
@@ -91,26 +103,55 @@ impl Default for SimVcuIo {
 }
 
 impl VcuIo for SimVcuIo {
-    type Error = core::convert::Infallible;
+    // () implements defmt::Format, satisfying the start_business_logic bound.
+    type Error = ();
 
-    async fn ignition(&self) -> Result<bool, Self::Error> {
+    async fn ignition(&self) -> Result<bool, ()> {
         Ok(false)
     }
 
-    async fn lock(&self) -> Result<bool, Self::Error> {
+    async fn lock(&self) -> Result<bool, ()> {
         Ok(self.immobilized)
     }
 
-    async fn tamper_box(&self) -> Result<bool, Self::Error> {
+    async fn tamper_box(&self) -> Result<bool, ()> {
         Ok(false)
     }
 
-    async fn tamper_connector(&self) -> Result<bool, Self::Error> {
+    async fn tamper_connector(&self) -> Result<bool, ()> {
         Ok(false)
     }
 
-    async fn set_immobilizer(&mut self, active: bool) -> Result<(), Self::Error> {
+    async fn set_immobilizer(&mut self, active: bool) -> Result<(), ()> {
         self.immobilized = active;
+        Ok(())
+    }
+}
+
+// ─── Storage ──────────────────────────────────────────────────────────────────
+
+/// In-memory application storage for simulation.
+///
+/// Data is never persisted to disk — it lives only for the duration of the
+/// process. Reads return the last written value, or `T::default()` if nothing
+/// has been written yet.
+pub struct SimStorage<T>(Option<T>);
+
+impl<T> Default for SimStorage<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T: Default + Clone> AppStorage<T> for SimStorage<T> {
+    type Error = core::convert::Infallible;
+
+    fn read_application_data(&mut self) -> Result<T, Self::Error> {
+        Ok(self.0.clone().unwrap_or_default())
+    }
+
+    fn write_application_data(&mut self, data: &T) -> Result<(), Self::Error> {
+        self.0 = Some(data.clone());
         Ok(())
     }
 }
@@ -119,20 +160,22 @@ impl VcuIo for SimVcuIo {
 
 /// Bundle of all simulated hardware contexts, ready to pass to the core services.
 pub struct SimHardware {
-    pub modem: SimModem,
+    pub modem:   SimModem,
+    pub sms:     NullSmsStream,
     pub can_bus: SimCanBus,
-    pub vcu_io: SimVcuIo,
+    pub vcu_io:  SimVcuIo,
+    pub gnss:    NullGnss,
+    pub accel:   NullAccelerometer,
 }
 
 /// Initialise the simulation hardware bundle.
-///
-/// Returns owned instances of every mock peripheral. The caller is responsible
-/// for extracting them into the appropriate contexts before starting the core
-/// business logic.
 pub fn init_hardware() -> SimHardware {
     SimHardware {
-        modem: SimModem,
+        modem:   SimModem,
+        sms:     NullSmsStream,
         can_bus: SimCanBus,
-        vcu_io: SimVcuIo::default(),
+        vcu_io:  SimVcuIo::default(),
+        gnss:    NullGnss,
+        accel:   NullAccelerometer,
     }
 }

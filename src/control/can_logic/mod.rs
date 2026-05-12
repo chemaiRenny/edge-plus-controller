@@ -37,6 +37,7 @@ pub fn handle_frame(frame: &CanFrame, state: &mut SharedVehicleState) -> Option<
                 response_frame = Some(CanFrame {
                     id: 0x10261051,
                     is_extended: true,
+                    is_remote: false,
                     data: payload,
                     dlc: 8,
                 });

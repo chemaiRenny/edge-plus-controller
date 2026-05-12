@@ -1,0 +1,5 @@
+[toolchain]
+# Matches the workspace root — kept so `cargo` works from inside this directory too.
+channel = "esp"
+components = ["rust-src"]
+targets = ["thumbv7m-none-eabi"]

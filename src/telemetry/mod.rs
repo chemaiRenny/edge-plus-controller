@@ -15,6 +15,11 @@
 //! | `sms`               | Outbound SMS alert logic                          |
 //! | `telemetry_context` | Domain context type bundling modem + network info |
 
+pub mod accel_task;
+pub mod client;
+pub mod gnss_state;
+pub mod gnss_task;
 pub mod publisher;
+pub mod scheduler;
 pub mod sms;
 pub mod telemetry_context;

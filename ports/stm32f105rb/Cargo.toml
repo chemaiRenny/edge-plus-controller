@@ -1,12 +1,12 @@
 [package]
-name = "ports_stm32"
+name = "ports_stm32f105rb"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
 bsp = { path = "../../bsp" }
 
-# ── STM32 HAL (STM32F105RB — the exact chip used in the VCU board) ────────────
+# ── STM32F105RB HAL ───────────────────────────────────────────────────────────
 embassy-stm32 = { version = "0.2.0", features = [
     "defmt",
     "time-driver-any",
