@@ -40,7 +40,7 @@ pub struct Scheduler {
 impl Scheduler {
     pub fn new(config: &RoamConfig) -> Self {
         Self {
-            mode:        OperatingMode::LF,
+            mode:        OperatingMode::HF,
             hf_interval: Duration::from_secs(config.high_frequency_vitals_update_rate as u64),
             hf_timeout:  Duration::from_secs(config.high_frequency_trigger_timeout as u64),
             lf_interval: Duration::from_secs(config.low_frequency_report_interval as u64),
