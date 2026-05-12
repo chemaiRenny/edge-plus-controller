@@ -285,13 +285,12 @@ impl<M: CellularModem> Publisher<M> {
             macro_rules! publish_field {
                 ($field:expr, $char_id:expr) => {
                     if let Some(ref val) = $field {
-                        let len = msgpck_rs::pack_slice(&mut tmp[1..], val).unwrap_or(0);
+                        let len = msgpck_rs::pack_slice(&mut tmp, val).unwrap_or(0);
                         if len > 0 {
-                            tmp[0] = 0x91; // FixArray(1) - rmp_serde enum compatibility
                             let msg = v2::Message::from_payload(v2::Payload::Publish(
                                 v2::Publish {
                                     characteristic_id: $char_id,
-                                    payload: &tmp[..len + 1],
+                                    payload: &tmp[..len],
                                     timestamp,
                                 },
                             ));
@@ -320,27 +319,6 @@ impl<M: CellularModem> Publisher<M> {
             publish_field!(state.tamper,             362u16);
 
             defmt::info!("Publisher: all characteristics sent");
-
-            // Step 4.5: Wait 5 seconds to process inbound server messages.
-            // This ensures our outgoing publishes are flushed over TCP, and allows
-            // us to catch pending OTA commands or lock requests from the server.
-            let timeout = embassy_time::Duration::from_secs(5);
-            let _ = embassy_time::with_timeout(timeout, async {
-                loop {
-                    match client.receive().await {
-                        Ok(msg) => {
-                            defmt::info!("Publisher: received server message: {:?}", defmt::Debug2Format(&msg.payload()));
-                            if let v2::Payload::DeviceRequest(req) = msg.payload() {
-                                let _ = handle_lock_request(Roam::Lock, req.payload).await;
-                            }
-                        }
-                        Err(e) => {
-                            defmt::warn!("Publisher: receive loop ended: {:?}", e);
-                            break;
-                        }
-                    }
-                }
-            }).await;
         }
 
         // Step 5: Deactivate modem to conserve power between cycles.
