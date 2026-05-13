@@ -11,8 +11,12 @@ git-fetch-with-cli = true
 # ESP32-S3 (requires 'esp' toolchain channel — run from ports/esp32s3/)
 # -Z build-std=core is passed here rather than in [unstable] so it only applies
 # to the ESP32-S3 target; the sim port (x86_64) must not rebuild core.
-build-esp   = "build --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
-flash-esp   = "run   --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
+build-esp-release   = "build --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
+flash-esp-release   = "run   --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
+
+build-esp= "build --features port-esp32s3 --target xtensa-esp32s3-none-elf -Z build-std=core"
+flash-esp= "run   --features port-esp32s3 --target xtensa-esp32s3-none-elf -Z build-std=core"
+
 # STM32F105RB
 build-stm32f105rb = "build --features port-stm32f105rb --target thumbv7m-none-eabi --release -Z build-std=core"
 flash-stm32f105rb = "run   --features port-stm32f105rb --target thumbv7m-none-eabi --release -Z build-std=core"
