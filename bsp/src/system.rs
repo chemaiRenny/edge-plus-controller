@@ -26,3 +26,16 @@ pub trait Lifecycle {
     /// reset via the platform watchdog or NVIC. On simulation targets it panics.
     fn reset(&mut self) -> !;
 }
+
+/// A no-op lifecycle implementation for simulation and targets without a watchdog.
+pub struct NullLifecycle;
+
+impl Lifecycle for NullLifecycle {
+    fn watchdog_feed(&mut self) {
+        // No-op
+    }
+
+    fn reset(&mut self) -> ! {
+        panic!("NullLifecycle: soft reset requested");
+    }
+}

@@ -42,7 +42,10 @@ use embassy_sync::channel::Channel;
 use embedded_can::Frame as _;
 use esp_hal::gpio::Input;
 use esp_hal::i2c::master::I2c;
-use esp_hal::timer::timg::TimerGroup;
+use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
+use esp_hal::time::Duration;
+use esp_hal::peripherals::TIMG0;
+use esp_hal::rtc_cntl::SocResetReason;
 use esp_hal::twai::{BaudRate, EspTwaiFrame, TwaiConfiguration, TwaiMode, TwaiRx, TwaiTx};
 use esp_hal::Async;
 
@@ -360,6 +363,23 @@ impl Accelerometer for Esp32S3Accel {
     }
 }
 
+// ─── Lifecycle ────────────────────────────────────────────────────────────────
+
+/// Dedicated background task that feeds the MWDT0 watchdog every 10 seconds.
+///
+/// Because Embassy uses cooperative scheduling, a deadlocked task (one that
+/// never `.await`s) starves the entire executor — including this task. The
+/// TWDT will therefore fire after [`WATCHDOG_TIMEOUT_SECS`] and reset the
+/// chip, regardless of *which* task caused the hang.
+#[embassy_executor::task]
+async fn watchdog_task(mut wdt: Wdt<TIMG0<'static>>) {
+    defmt::info!("Watchdog: started (timeout {}s, feed every 10s)", WATCHDOG_TIMEOUT_SECS);
+    loop {
+        wdt.feed();
+        embassy_time::Timer::after_secs(10).await;
+    }
+}
+
 // ─── Hardware Bundle ──────────────────────────────────────────────────────────
 
 /// Owned bundle of all ESP32-S3 hardware drivers.
@@ -394,11 +414,65 @@ pub struct Esp32S3Hardware {
 /// 4. TWAI init at 500 kbit/s — splits into RX/TX and spawns background tasks.
 /// 5. `spawn_modem!` — initialises the EG915U LTE modem on UART0 and spawns
 ///    four async pump tasks for AT command processing.
+/// Hardware watchdog timeout.
+///
+/// The dedicated [`watchdog_task`] feeds the MWDT0 every 10 seconds.
+/// The timeout is set to 3× the feed interval to allow for scheduling jitter:
+///
+/// | Parameter          | Value  |
+/// |--------------------|--------|
+/// | Feed interval      | 10 s   |
+/// | Safety multiplier  | ×3     |
+/// | **TWDT timeout**   | **30 s** |
+///
+/// A blocking `loop {}` in any Embassy task starves the entire cooperative
+/// executor, causing this timeout to fire and reset the chip.
+const WATCHDOG_TIMEOUT_SECS: u64 = 30;
+
+/// Log the reason for the last chip reset.
+///
+/// Called once at boot, before any other hardware is initialised, so the
+/// first `defmt` line always tells the operator *why* the device started.
+/// Useful for distinguishing watchdog resets, software resets, power-on
+/// events, and brown-outs in the serial log.
+fn log_reset_reason() {
+    use esp_hal::system::reset_reason;
+    let reason = match reset_reason() {
+        Some(SocResetReason::ChipPowerOn)   => "Power-on (POR)",
+        Some(SocResetReason::CoreSw)        => "Software reset (RTC_CNTL_SW_SYS_RST)",
+        Some(SocResetReason::CoreDeepSleep) => "Deep-sleep wakeup",
+        Some(SocResetReason::CoreMwdt0)     => "Watchdog reset — MWDT0 (Timer Group 0)",
+        Some(SocResetReason::CoreMwdt1)     => "Watchdog reset — MWDT1 (Timer Group 1)",
+        Some(SocResetReason::CoreRtcWdt)    => "Watchdog reset — RTC WDT (digital core)",
+        Some(SocResetReason::CpuMwdt0)      => "Watchdog reset — MWDT0 (CPU only)",
+        Some(SocResetReason::CpuSw)         => "Software reset (CPU only)",
+        Some(SocResetReason::CpuRtcWdt)     => "Watchdog reset — RTC WDT (CPU only)",
+        Some(SocResetReason::SysBrownOut)   => "Brown-out reset (VDD unstable)",
+        Some(SocResetReason::SysRtcWdt)     => "Watchdog reset — RTC WDT (system + RTC)",
+        Some(SocResetReason::CpuMwdt1)      => "Watchdog reset — MWDT1 (CPU only)",
+        Some(SocResetReason::SysSuperWdt)   => "Super watchdog reset",
+        Some(SocResetReason::SysClkGlitch)  => "Clock glitch reset",
+        Some(SocResetReason::CoreEfuseCrc)  => "eFuse CRC error reset",
+        Some(SocResetReason::CoreUsbUart)   => "USB-UART reset",
+        Some(SocResetReason::CoreUsbJtag)   => "USB-JTAG reset",
+        Some(SocResetReason::CorePwrGlitch) => "Power glitch reset",
+        None                                => "Unknown reset reason",
+    };
+    defmt::info!("Reset reason: {}", reason);
+}
+
 pub async fn init_hardware(spawner: Spawner) -> Esp32S3Hardware {
     let peripherals = esp_hal::init(esp_hal::Config::default());
+    log_reset_reason();
     let board = Board::build(peripherals);
 
     let timg0 = TimerGroup::new(board.TIMG0);
+    // Configure and enable the Main Watchdog Timer (MWDT0).
+    // Feeding is handled by the dedicated `watchdog_task` — see below.
+    let mut wdt = timg0.wdt;
+    wdt.set_timeout(MwdtStage::Stage0, Duration::from_secs(WATCHDOG_TIMEOUT_SECS));
+    wdt.enable();
+    spawner.must_spawn(watchdog_task(wdt));
     esp_hal_embassy::init(timg0.timer0);
 
     let can_config = TwaiConfiguration::new(
