@@ -72,7 +72,7 @@ static STATE_CHANNEL: StaticCell<
 #[cfg(feature = "port-esp32s3")]
 use esp_hal_embassy::main as embassy_main;
 
-/// Entry point for the production ESP32-S3 build.
+// Entry point for the production ESP32-S3 build.
 #[cfg(feature = "port-esp32s3")]
 esp_bootloader_esp_idf::esp_app_desc!();
 
@@ -85,6 +85,7 @@ static _APP_DESC_ANCHOR: &esp_bootloader_esp_idf::EspAppDesc = &ESP_APP_DESC;
 #[cfg(feature = "port-esp32s3")]
 #[embassy_main]
 async fn main(spawner: embassy_executor::Spawner) {
+    print_banner();
     let hw = ports_esp32s3::init_hardware(spawner).await;
 
     let telemetry_ctx = TelemetryContext::new(hw.modem, heapless::String::new());
@@ -128,6 +129,7 @@ async fn main(spawner: embassy_executor::Spawner) {
 #[cfg(feature = "port-stm32f105rb")]
 #[embassy_executor::main]
 async fn main(spawner: embassy_executor::Spawner) {
+    print_banner();
     let hw = ports_stm32f105rb::init_hardware(spawner);
 
     let telemetry_ctx = TelemetryContext::new(hw.modem, heapless::String::new());
@@ -145,6 +147,7 @@ async fn main(spawner: embassy_executor::Spawner) {
 #[cfg(feature = "port-sim")]
 #[embassy_executor::main]
 async fn main(_spawner: embassy_executor::Spawner) {
+    print_banner();
     let hw = ports_sim::init_hardware();
 
     let telemetry_ctx = TelemetryContext::new(hw.modem, heapless::String::new());
@@ -237,4 +240,26 @@ pub async fn start_business_logic<M, C, I, S, G, A, H>(
     let sms_loop   = telemetry::sms::sms_loop(sms);
 
     join5(vcu_loop, publisher_loop, gnss_loop, accel_loop, join(can_poll_loop, sms_loop)).await;
+}
+// ─── Startup Banner ──────────────────────────────────────────────────────────
+
+/// Print a startup banner to the defmt log.
+///
+/// Called once at the very start of the entry point (main), before any
+/// hardware is initialised, so the operator immediately sees the device start.
+fn print_banner() {
+    defmt::info!(" ");
+    defmt::info!("┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓");
+    defmt::info!("┃                                              ┃");
+    defmt::info!("┃   ▶▶  EDGE PLUS CONTROLLER                   ┃");
+    #[cfg(feature = "port-esp32s3")]
+    defmt::info!("┃       Hardware: ESP32-S3                     ┃");
+    #[cfg(feature = "port-stm32f105rb")]
+    defmt::info!("┃       Hardware: STM32F105RB                  ┃");
+    #[cfg(feature = "port-sim")]
+    defmt::info!("┃       Hardware: Simulation                   ┃");
+    defmt::info!("┃       Firmware v{}                        ┃", env!("CARGO_PKG_VERSION"));
+    defmt::info!("┃                                              ┃");
+    defmt::info!("┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛");
+    defmt::info!(" ");
 }
