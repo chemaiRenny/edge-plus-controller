@@ -66,9 +66,8 @@ impl From<scroll::Error> for ClientError {
 impl<E> From<embedded_io_async::ReadExactError<E>> for ClientError {
     fn from(e: embedded_io_async::ReadExactError<E>) -> Self {
         match e {
-            embedded_io_async::ReadExactError::UnexpectedEof | embedded_io_async::ReadExactError::Other(_) => {
-                ClientError::Io
-            }
+            embedded_io_async::ReadExactError::UnexpectedEof
+            | embedded_io_async::ReadExactError::Other(_) => ClientError::Io,
         }
     }
 }
@@ -114,7 +113,8 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
         let mut write_buf = [0u8; WRITE_BUFFER_LEN];
         let size_len = size_of::<u32>();
         let body_len = if let Some(imei) = imei {
-            let mut n = write_buf[size_len..].pwrite_with(MessageKind::Announce as u8, 0, ENDIAN)?;
+            let mut n =
+                write_buf[size_len..].pwrite_with(MessageKind::Announce as u8, 0, ENDIAN)?;
             n += write_buf[size_len + n..].pwrite_with(v2::PROTOCOL_VERSION, 0, ENDIAN)?;
             n += write_buf[size_len + n..].pwrite_with(imei.as_bytes(), 0, ())?;
             n += write_buf[size_len + n..].pwrite_with(&nonce_bytes[..], 0, ())?;
@@ -157,9 +157,10 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
         defmt::info!("ElevateClient: challenge received");
 
         // Step 3: send ChallengeResponse (encrypted)
-        let response = v2::Message::from_payload(v2::Payload::ChallengeResponse(
-            v2::ChallengeResponse { challenge },
-        ));
+        let response =
+            v2::Message::from_payload(v2::Payload::ChallengeResponse(v2::ChallengeResponse {
+                challenge,
+            }));
         client.send(&response).await?;
 
         defmt::info!("ElevateClient: handshake complete");

@@ -3,8 +3,8 @@ use embassy_time::{Duration, Timer};
 
 /// BMS and motor keepalive IDs — same as vcu-firmware `send_rtrs()`.
 const BMS_POLL_IDS: [u16; 20] = [
-    256, 257, 258, 259, 260, 261, 262, 263, 264, 265,
-    266, 267, 268, 269, 270, 271, 272, 273, 274, 275,
+    256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274,
+    275,
 ];
 const MOTOR_KEEPALIVE_ID: u32 = 0x1026105A;
 
@@ -22,21 +22,25 @@ pub async fn can_poll_loop(can: impl CanBus) -> ! {
         Timer::after(Duration::from_secs(1)).await;
 
         for &id in &BMS_POLL_IDS {
-            let _ = can.send(CanFrame {
-                id: id as u32,
-                is_extended: false,
-                is_remote: false,
-                data: [0u8; 8],
-                dlc: 0,
-            }).await;
+            let _ = can
+                .send(CanFrame {
+                    id: id as u32,
+                    is_extended: false,
+                    is_remote: false,
+                    data: [0u8; 8],
+                    dlc: 0,
+                })
+                .await;
         }
 
-        let _ = can.send(CanFrame {
-            id: MOTOR_KEEPALIVE_ID,
-            is_extended: true,
-            is_remote: true,
-            data: [0u8; 8],
-            dlc: 8,
-        }).await;
+        let _ = can
+            .send(CanFrame {
+                id: MOTOR_KEEPALIVE_ID,
+                is_extended: true,
+                is_remote: true,
+                data: [0u8; 8],
+                dlc: 8,
+            })
+            .await;
     }
 }

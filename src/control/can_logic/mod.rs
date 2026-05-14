@@ -1,10 +1,10 @@
 pub mod conversions;
 pub mod messages;
 
+use self::messages::Messages;
 use crate::application_data::SharedVehicleState;
 use bsp::can::CanFrame;
 use core::str::from_utf8;
-use self::messages::Messages;
 use elevate_characteristics_roam::BatterySerial;
 
 pub fn handle_frame(frame: &CanFrame, state: &mut SharedVehicleState) -> Option<CanFrame> {
@@ -121,18 +121,18 @@ pub fn handle_frame(frame: &CanFrame, state: &mut SharedVehicleState) -> Option<
             let bytes = m.raw();
             if bytes.len() > 1 {
                 let len = core::cmp::min(bytes.len() - 1, 7);
-                state.battery_serial_buf[0..len].copy_from_slice(&bytes[1..1+len]);
+                state.battery_serial_buf[0..len].copy_from_slice(&bytes[1..1 + len]);
             }
         }
         Messages::SpBattery21(m) => {
             let bytes = m.raw();
             let len = core::cmp::min(bytes.len(), 8);
-            state.battery_serial_buf[7..7+len].copy_from_slice(&bytes[..len]);
+            state.battery_serial_buf[7..7 + len].copy_from_slice(&bytes[..len]);
         }
         Messages::SpBattery22(m) => {
             let bytes = m.raw();
             let len = core::cmp::min(bytes.len(), 6);
-            state.battery_serial_buf[15..15+len].copy_from_slice(&bytes[..len]);
+            state.battery_serial_buf[15..15 + len].copy_from_slice(&bytes[..len]);
             if let Ok(string) = from_utf8(&state.battery_serial_buf) {
                 state.battery_serial = Some(BatterySerial {
                     serial: string.into(),

@@ -24,15 +24,15 @@
 
 use crate::application_data::RoamConfig;
 use crate::control::immobilizer::LAST_ACCELEROMETER_INTERRUPT;
-use embassy_time::{Duration, Instant, Timer};
 use elevate_characteristics::core::OperatingMode;
+use embassy_time::{Duration, Instant, Timer};
 
 pub struct Scheduler {
-    mode:        OperatingMode,
+    mode: OperatingMode,
     /// How long to sleep between HF publish cycles.
     hf_interval: Duration,
     /// How long without motion before falling back from HF to LF.
-    hf_timeout:  Duration,
+    hf_timeout: Duration,
     /// Full LF publish interval (also used for LowVoltage).
     lf_interval: Duration,
 }
@@ -40,9 +40,9 @@ pub struct Scheduler {
 impl Scheduler {
     pub fn new(config: &RoamConfig) -> Self {
         Self {
-            mode:        OperatingMode::HF,
+            mode: OperatingMode::HF,
             hf_interval: Duration::from_secs(config.high_frequency_vitals_update_rate as u64),
-            hf_timeout:  Duration::from_secs(config.high_frequency_trigger_timeout as u64),
+            hf_timeout: Duration::from_secs(config.high_frequency_trigger_timeout as u64),
             lf_interval: Duration::from_secs(config.low_frequency_report_interval as u64),
         }
     }
@@ -73,7 +73,10 @@ impl Scheduler {
             OperatingMode::HF => {
                 Timer::after(self.hf_interval).await;
                 if !self.has_recent_motion().await {
-                    defmt::info!("Scheduler: no motion for {:?}s → LF", self.hf_timeout.as_secs());
+                    defmt::info!(
+                        "Scheduler: no motion for {:?}s → LF",
+                        self.hf_timeout.as_secs()
+                    );
                     self.mode = OperatingMode::LF;
                 }
             }
@@ -109,7 +112,7 @@ impl Scheduler {
         let now = Instant::now();
         match *LAST_ACCELEROMETER_INTERRUPT.lock().await {
             Some(t) => now.duration_since(t) <= self.hf_timeout,
-            None    => false,
+            None => false,
         }
     }
 }

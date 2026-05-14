@@ -16,8 +16,8 @@
 //! |-----------|----------------------------------------------|-------------------------------|
 //! | `S`       | `AppStorage<ApplicationData>`                | Platform flash storage driver |
 
-use bsp::storage::AppStorage;
 use crate::application_data::ApplicationData;
+use bsp::storage::AppStorage;
 use elevate_characteristics::core::ApplicationBank;
 use memory_layout::provisioning::ProvisionInfo;
 

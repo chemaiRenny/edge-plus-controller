@@ -54,10 +54,11 @@ use crate::control::immobilizer::{LockReason, LAST_LOCK_REASON, PENDING_LOCK_REQ
 use crate::telemetry::client::ElevateClient;
 use crate::telemetry::telemetry_context::TelemetryContext;
 use bsp::comms::CellularModem;
-use elevate_characteristics::core::OperatingMode;
+use elevate_characteristics::core::{ApplicationBank, OperatingMode, SystemVital};
 use elevate_characteristics_roam::{Ignition, LockState, Roam, SetLock, Tamper};
 use elevate_protocol::crypto::{AesCrypto, Iv, Nonce, Psk};
 use elevate_protocol::v2;
+use elevate_protocol::DeviceId;
 use memory_layout::provisioning::ProvisionInfo;
 
 #[derive(Debug)]
@@ -71,10 +72,10 @@ impl From<msgpck_rs::UnpackErr> for ClientError {
         ClientError::UnpackError
     }
 }
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::pubsub::Subscriber as PubSubSubscriber;
-use embassy_sync::mutex::Mutex;
 use elevate_sdk::Publish as PublishTrait;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex::Mutex;
+use embassy_sync::pubsub::Subscriber as PubSubSubscriber;
 use msgpck_rs;
 use scroll::{Endian, Pwrite};
 
@@ -164,6 +165,24 @@ pub struct Publisher<M: CellularModem> {
     /// Factory-provisioned device identity (device ID, PSK, cloud URL).
     /// `None` on simulation and STM32 builds.
     pub provisioning_info: Option<ProvisionInfo>,
+
+    /// Live Elevate session, kept open across HF cycles to avoid repeated
+    /// TCP + handshake overhead. Dropped when a send fails or after an
+    /// LF/LowVoltage cycle (modem deactivates).
+    connection: Option<ElevateClient<M::TcpStream, AesCrypto>>,
+
+    /// True while the modem is activated (network registered, PDP context up).
+    modem_active: bool,
+
+    /// IMEI queried once on first modem activation, cached for later cycles.
+    cached_imei: Option<heapless::String<16>>,
+
+    /// Active firmware bank — reported to the OTA server each LF cycle.
+    active_bank: ApplicationBank,
+
+    /// Whether we are already inside an HF streak.
+    /// Used to call the OTA server exactly once on HF entry rather than every cycle.
+    in_hf: bool,
 }
 
 impl<M: CellularModem> Publisher<M> {
@@ -171,56 +190,52 @@ impl<M: CellularModem> Publisher<M> {
     ///
     /// # Arguments
     ///
-    /// - `telemetry_ctx` — Owned modem + endpoint URL.
-    /// - `state_sub`     — Subscriber handle (paired with VCU service publisher).
+    /// - `telemetry_ctx`    — Owned modem + endpoint URL.
+    /// - `state_sub`        — Subscriber handle (paired with VCU service publisher).
+    /// - `provisioning_info`— Factory provisioning data; `None` on sim/STM32.
+    /// - `active_bank`      — Firmware bank currently executing (for OTA vitals).
     pub fn new(
         telemetry_ctx: TelemetryContext<M>,
-        state_sub: PubSubSubscriber<
-            'static,
-            CriticalSectionRawMutex,
-            SharedVehicleState,
-            1,
-            1,
-            1,
-        >,
+        state_sub: PubSubSubscriber<'static, CriticalSectionRawMutex, SharedVehicleState, 1, 1, 1>,
         provisioning_info: Option<ProvisionInfo>,
+        active_bank: ApplicationBank,
     ) -> Self {
         Self {
             telemetry_ctx,
             state_sub,
             provisioning_info,
+            connection: None,
+            modem_active: false,
+            cached_imei: None,
+            active_bank,
+            in_hf: false,
         }
     }
 
-    /// Run one full publish cycle.
-    ///
-    /// Activates the modem, collects a telemetry snapshot, transmits it, then
-    /// deactivates the modem. Returns `Ok(())` on success, or the first
-    /// [`ClientError`] that aborts the cycle. The caller should log the error
-    /// and retry after a back-off period.
-    ///
-    /// # Implementation Status
-    ///
-    /// This is a **scaffolded stub** that demonstrates the intended call
-    /// sequence. The items marked `// TODO` will be filled in as the modem
-    /// driver and ElevateClient TCP stack are ported to the ESP32-S3.
-    pub async fn publish(&mut self, _operating_mode: OperatingMode) -> Result<(), ClientError> {
-        let mut apn_str = memory_layout::apn::Operator::Safaricom.default_apn();
-        if let Some(p_info) = &self.provisioning_info {
-            if let memory_layout::apn::Apn::Operator(operator) = &p_info.apn {
-                apn_str = operator.default_apn();
-            }
-        }
-        defmt::info!("Publisher: setting APN: {}", apn_str);
+    // ─── Private helpers ──────────────────────────────────────────────────────
 
+    /// Activate the modem, sync NTP, and wait for network registration.
+    /// No-op if the modem is already active. Matches roam-edge-xl's
+    /// `ensure_server()` initialisation path.
+    async fn ensure_modem_active(&mut self) -> Result<(), ClientError> {
+        if self.modem_active {
+            return Ok(());
+        }
+        let apn_str = {
+            let mut apn = memory_layout::apn::Operator::Safaricom.default_apn();
+            if let Some(p) = &self.provisioning_info {
+                if let memory_layout::apn::Apn::Operator(op) = &p.apn {
+                    apn = op.default_apn();
+                }
+            }
+            apn
+        };
+        defmt::info!("Publisher: setting APN: {}", apn_str);
         self.telemetry_ctx.modem.set_apn(apn_str);
 
         defmt::info!("Publisher: activating modem...");
-
-        // Step 1: Activate, sync NTP, then confirm registration.
         // Order mirrors roam-edge-xl: activate → sync_ntp → wait_for_registration.
-        // sync_ntp internally drives the modem toward network registration; calling
-        // wait_for_registration first races against it and causes NTP timeouts.
+        // sync_ntp drives registration; calling wait_for_registration first races it.
         self.telemetry_ctx
             .modem
             .activate()
@@ -241,86 +256,88 @@ impl<M: CellularModem> Publisher<M> {
             .map_err(|_| ClientError::UnexpectedEof)?;
 
         defmt::info!("Publisher: registered on network");
-
-        // Query IMEI for the announce format the main server expects.
-        let imei = self.telemetry_ctx.modem.get_imei().await;
-        if imei.is_some() {
-            defmt::info!("Publisher: IMEI retrieved");
-        } else {
-            defmt::warn!("Publisher: IMEI unavailable, falling back to device-id announce");
+        self.cached_imei = self.telemetry_ctx.modem.get_imei().await;
+        match &self.cached_imei {
+            Some(i) => defmt::info!("Publisher: IMEI: {}", i.as_str()),
+            None => defmt::warn!("Publisher: IMEI unavailable, falling back to device-id announce"),
         }
+        self.modem_active = true;
+        Ok(())
+    }
 
-        // Step 2: Read the most recent vehicle state snapshot.
-        let state = self
-            .state_sub
-            .try_next_message_pure()
-            .unwrap_or_default();
+    /// Drop the session and deactivate the modem. Matches roam-edge-xl's
+    /// `uninitialize()`.
+    async fn uninitialize(&mut self) {
+        self.connection = None;
+        let _ = self.telemetry_ctx.modem.deactivate().await;
+        self.modem_active = false;
+    }
 
-        // Step 3: Update event trackers (side-effect of serialisation helper).
-        let mut publish_buffer = [0u8; 896];
-        let offset = collect_shared_state_bytes(&state, &mut publish_buffer)
-            .await
-            .unwrap_or(0);
+    /// Open a TCP connection + Elevate handshake to the main data server and
+    /// store it in `self.connection`. No-op if a session is already open.
+    async fn open_main_connection(&mut self) -> Result<(), ClientError> {
+        if self.connection.is_some() {
+            defmt::info!("Publisher: session reused (skipping TCP + handshake)");
+            return Ok(());
+        }
+        let cloud_info = self
+            .provisioning_info
+            .as_ref()
+            .map(|p| (p.device_id, p.url.clone()));
+        let Some((device_id, url)) = cloud_info else {
+            return Ok(());
+        };
 
-        defmt::info!("Publisher: payload assembled ({} bytes)", offset);
-
-        // Step 4: Connect to Elevate broker and publish each characteristic.
-        //
-        // Extract all provisioning fields into owned/Copy values first so we
-        // can later take `&mut self.telemetry_ctx.modem` without a borrow
-        // conflict on `self.provisioning_info`.
-        let cloud_info = self.provisioning_info.as_ref().map(|p| {
-            let device_id = p.device_id;
-            let url: heapless::String<35> = p.url.clone();
-            (device_id, url)
-        });
-
-        // The main Elevate broker listens on port 8923 (8888 is OTA-server only).
         const ELEVATE_PORT: u16 = 8923;
+        defmt::info!("Publisher: device_id={} url={}", device_id, url.as_str());
 
-        if let Some((device_id, url)) = cloud_info {
-            // The main data server uses a fixed shared PSK, not the per-device
-            // provisioned PSK (which is reserved for the OTA server).
-            // This matches roam-edge-xl's gen_crypto(ota_server: false) path.
-            let psk_bytes: [u8; 32] = [
-                164u8, 247, 221, 174, 204, 176, 113, 129, 201, 151, 162, 128,
-                104, 227,  90, 109, 116,  59, 144,  41, 182,  86, 153,   5,
-                  2,  82, 254, 149, 149, 183,   6, 168,
-            ];
-            defmt::info!("Publisher: dialing TCP to {}:{}", url.as_str(), ELEVATE_PORT);
-            let timestamp = self.telemetry_ctx.modem.get_timestamp().await.ok();
+        // Fixed shared PSK for the main data server (roam-edge-xl gen_crypto(ota_server: false)).
+        let psk_bytes: [u8; 32] = [
+            164u8, 247, 221, 174, 204, 176, 113, 129, 201, 151, 162, 128, 104, 227, 90, 109, 116,
+            59, 144, 41, 182, 86, 153, 5, 2, 82, 254, 149, 149, 183, 6, 168,
+        ];
 
-            // Nonce derived from uptime (Phase 6 pragmatism; RNG deferred to Phase 7).
-            let micros = embassy_time::Instant::now().as_micros();
-            let mut nonce_bytes = [0u8; 32];
-            nonce_bytes[..8].copy_from_slice(&micros.to_le_bytes());
-            let mut seed_bytes = [0u8; 16];
-            seed_bytes[..8].copy_from_slice(&micros.wrapping_add(1).to_le_bytes());
+        let micros = embassy_time::Instant::now().as_micros();
+        let mut nonce_bytes = [0u8; 32];
+        nonce_bytes[..8].copy_from_slice(&micros.to_le_bytes());
+        let mut seed_bytes = [0u8; 16];
+        seed_bytes[..8].copy_from_slice(&micros.wrapping_add(1).to_le_bytes());
 
-            let nonce = Nonce::from(&nonce_bytes);
-            let seed  = Iv::from(&seed_bytes);
-            let psk   = Psk::from(&psk_bytes);
-            let crypto = AesCrypto::new(&psk, nonce, seed)
-                .map_err(|_| ClientError::UnexpectedEof)?;
+        let nonce = Nonce::from(&nonce_bytes);
+        let seed = Iv::from(&seed_bytes);
+        let psk = Psk::from(&psk_bytes);
+        let crypto = AesCrypto::new(&psk, nonce, seed).map_err(|_| ClientError::UnexpectedEof)?;
 
-            let stream = match self
-                .telemetry_ctx
-                .modem
-                .connect_tcp(url.as_str(), ELEVATE_PORT)
+        defmt::info!(
+            "Publisher: dialing TCP to {}:{}",
+            url.as_str(),
+            ELEVATE_PORT
+        );
+        let stream = match self
+            .telemetry_ctx
+            .modem
+            .connect_tcp(url.as_str(), ELEVATE_PORT)
+            .await
+        {
+            Ok(s) => {
+                defmt::info!("Publisher: TCP socket opened OK");
+                s
+            }
+            Err(_) => {
+                defmt::error!(
+                    "Publisher: TCP connect to {}:{} FAILED",
+                    url.as_str(),
+                    ELEVATE_PORT
+                );
+                return Err(ClientError::UnexpectedEof);
+            }
+        };
+
+        let imei_ref = self.cached_imei.as_deref();
+        let client =
+            match ElevateClient::connect_stream(stream, device_id, imei_ref, nonce_bytes, crypto)
                 .await
             {
-                Ok(s) => {
-                    defmt::info!("Publisher: TCP socket opened OK");
-                    s
-                }
-                Err(_) => {
-                    defmt::error!("Publisher: TCP connect to {}:{} FAILED", url.as_str(), ELEVATE_PORT);
-                    return Err(ClientError::UnexpectedEof);
-                }
-            };
-
-            let imei_ref = imei.as_deref();
-            let mut client = match ElevateClient::connect_stream(stream, device_id, imei_ref, nonce_bytes, crypto).await {
                 Ok(c) => {
                     defmt::info!("Publisher: Elevate handshake OK");
                     c
@@ -331,54 +348,277 @@ impl<M: CellularModem> Publisher<M> {
                 }
             };
 
-            defmt::info!("Publisher: cloud session established, publishing...");
+        self.connection = Some(client);
+        Ok(())
+    }
 
-            // Reusable scratch buffer for msgpack encoding of each characteristic.
-            let mut tmp = [0u8; 128];
+    /// Encode and send all vehicle state characteristics to the main server.
+    ///
+    /// Takes the session from `self.connection` for the duration of the send and
+    /// restores it on success. On IO error the `?` operator returns from this
+    /// function (not from `publish`), dropping the session — the caller must
+    /// call `uninitialize` before the next retry.
+    async fn send_vitals(&mut self, state: &SharedVehicleState) -> Result<(), ClientError> {
+        let Some(mut client) = self.connection.take() else {
+            return Ok(()); // no provisioning info — sim / STM32 build
+        };
 
-            macro_rules! publish_field {
-                ($field:expr, $char_id:expr) => {
-                    if let Some(ref val) = $field {
-                        let len = msgpck_rs::pack_slice(&mut tmp, val).unwrap_or(0);
-                        if len > 0 {
-                            let msg = v2::Message::from_payload(v2::Payload::Publish(
-                                v2::Publish {
-                                    characteristic_id: $char_id,
-                                    payload: &tmp[..len],
-                                    timestamp,
-                                },
-                            ));
-                            client
-                                .send(&msg)
-                                .await
-                                .map_err(|_| ClientError::UnexpectedEof)?;
-                        }
+        let timestamp = self.telemetry_ctx.modem.get_timestamp().await.ok();
+        defmt::info!("Publisher: cloud session active, publishing...");
+
+        let mut tmp = [0u8; 128];
+
+        macro_rules! publish_field {
+            ($field:expr, $char_id:expr) => {
+                if let Some(ref val) = $field {
+                    let len = msgpck_rs::pack_slice(&mut tmp, val).unwrap_or(0);
+                    if len > 0 {
+                        let msg = v2::Message::from_payload(v2::Payload::Publish(v2::Publish {
+                            characteristic_id: $char_id,
+                            payload: &tmp[..len],
+                            timestamp,
+                        }));
+                        client
+                            .send(&msg)
+                            .await
+                            .map_err(|_| ClientError::UnexpectedEof)?;
                     }
-                };
-            }
-
-            publish_field!(state.screen_stats,       350u16);
-            publish_field!(state.ctrl_disp,          351u16);
-            publish_field!(state.controller_status,  352u16);
-            publish_field!(state.battery_charge,     354u16);
-            publish_field!(state.battery_health,     355u16);
-            publish_field!(state.battery_details,    356u16);
-            publish_field!(state.battery_meta,       357u16);
-            publish_field!(state.battery_ntc,        358u16);
-            publish_field!(state.battery_cell_volts, 359u16);
-            publish_field!(state.battery_soc_temp,   363u16);
-            publish_field!(state.battery_serial,     364u16);
-            publish_field!(state.ignition,           361u16);
-            publish_field!(state.lock_status,        360u16);
-            publish_field!(state.tamper,             362u16);
-
-            defmt::info!("Publisher: all characteristics sent");
+                }
+            };
         }
 
-        // Step 5: Deactivate modem to conserve power between cycles.
-        let _ = self.telemetry_ctx.modem.deactivate().await;
+        publish_field!(state.screen_stats, 350u16);
+        publish_field!(state.ctrl_disp, 351u16);
+        publish_field!(state.controller_status, 352u16);
+        publish_field!(state.battery_charge, 354u16);
+        publish_field!(state.battery_health, 355u16);
+        publish_field!(state.battery_details, 356u16);
+        publish_field!(state.battery_meta, 357u16);
+        publish_field!(state.battery_ntc, 358u16);
+        publish_field!(state.battery_cell_volts, 359u16);
+        publish_field!(state.battery_soc_temp, 363u16);
+        publish_field!(state.battery_serial, 364u16);
+        publish_field!(state.ignition, 361u16);
+        publish_field!(state.lock_status, 360u16);
+        publish_field!(state.tamper, 362u16);
 
-        defmt::info!("Publisher: cycle complete");
+        defmt::info!("Publisher: all characteristics sent");
+        self.connection = Some(client); // keep session alive for next HF cycle
+        Ok(())
+    }
+
+    // ─── Public publish entry point ───────────────────────────────────────────
+
+    /// Run one full publish cycle.
+    ///
+    /// Exactly mirrors roam-edge-xl's publish flow:
+    ///
+    /// **HF entry** (first call after a non-HF period):
+    /// 1. Activate modem
+    /// 2. OTA server check (retry up to 10×, non-fatal)
+    /// 3. Main server publish (session reused across HF cycles)
+    /// 4. On failure: `uninitialize()` — caller retries with exponential backoff
+    ///
+    /// **HF subsequent cycles**: skip OTA, reuse session, publish, uninitialize on failure.
+    ///
+    /// **LF / LowVoltage**:
+    /// 1. Activate modem
+    /// 2. Main server publish (capture result — do NOT return on error yet)
+    /// 3. Drop main session
+    /// 4. OTA server (retry up to 10×, non-fatal, **always** even if main failed)
+    /// 5. `uninitialize()` — modem off until next cycle
+    /// 6. Return main server result to caller
+    pub async fn publish(&mut self, operating_mode: OperatingMode) -> Result<(), ClientError> {
+        // ── 1. Activate modem ────────────────────────────────────────────────────
+        if let Err(e) = self.ensure_modem_active().await {
+            self.uninitialize().await;
+            return Err(e);
+        }
+
+        // ── 2. OTA check on HF entry ─────────────────────────────────────────────
+        // Called once per HF streak — before the first main-server publish.
+        // Matches roam-edge-xl's high_frequency(): OTA is attempted before the
+        // HF loop begins, allowing the server to queue an update immediately.
+        if matches!(operating_mode, OperatingMode::HF) && !self.in_hf {
+            self.publish_ota_server(operating_mode).await; // non-fatal; has internal retry
+            self.in_hf = true;
+        }
+
+        // ── 3. Collect vehicle state ─────────────────────────────────────────────
+        let state = self.state_sub.try_next_message_pure().unwrap_or_default();
+        let mut publish_buffer = [0u8; 896];
+        let offset = collect_shared_state_bytes(&state, &mut publish_buffer)
+            .await
+            .unwrap_or(0);
+        defmt::info!("Publisher: payload assembled ({} bytes)", offset);
+
+        // ── 4. Open main server session ──────────────────────────────────────────
+        if let Err(e) = self.open_main_connection().await {
+            if !matches!(operating_mode, OperatingMode::HF) {
+                // LF: still attempt OTA before giving up on this cycle.
+                self.publish_ota_server(operating_mode).await;
+                self.in_hf = false;
+            }
+            self.uninitialize().await;
+            return Err(e);
+        }
+
+        // ── 5. Publish to main server ────────────────────────────────────────────
+        // `send_vitals` captures its own Result — the `?` inside it does NOT
+        // propagate to this function. This lets LF always call OTA afterwards.
+        let main_result = self.send_vitals(&state).await;
+
+        // ── 6. HF path ───────────────────────────────────────────────────────────
+        if matches!(operating_mode, OperatingMode::HF) {
+            if main_result.is_err() {
+                // Full uninitialize on failure — modem cold-starts on next retry.
+                // Matches roam-edge-xl high_frequency_publish() → uninitialize().
+                self.uninitialize().await;
+            }
+            defmt::info!("Publisher: HF cycle complete");
+            return main_result;
+        }
+
+        // ── 7. LF / LowVoltage path ──────────────────────────────────────────────
+        // Drop main session and fully deactivate the modem before attempting OTA.
+        //
+        // The ElevateClient TcpStream uses an async-drop: AT+QICLOSE is queued to
+        // the DropPump task but has NOT executed by the time we reach here (only ~7 ms
+        // after send_vitals). If we dial the OTA server while the main TCP socket is
+        // still half-closing at the modem level, the first OTA AT+QIOPEN gets a 46 s
+        // timeout. Calling uninitialize() here sends AT+QIDEACT which closes *all*
+        // connections at the modem level immediately, giving OTA a clean slate.
+        self.connection = None;
+        self.uninitialize().await;
+
+        // OTA is always attempted here — even if main publish failed.
+        // Matches roam-edge-xl low_frequency(): OTA loop runs before checking result.
+        self.publish_ota_server(operating_mode).await;
+
+        // Final cleanup: OTA success leaves the modem on; all-retries-failed leaves it
+        // off. uninitialize() is safe to call in either case (errors are ignored).
+        self.uninitialize().await;
+        self.in_hf = false;
+
+        defmt::info!("Publisher: LF cycle complete");
+        main_result
+    }
+
+    /// Connect to the OTA server and send a `SystemVital`.
+    ///
+    /// Retries up to 10 times with a flat 5 s wait between attempts — matching
+    /// roam-edge-xl's `for _ in 0..PUBLISH_ATTEMPTS` loop with `uninitialize()`
+    /// on each failure. After all 10 attempts the function returns silently;
+    /// OTA failure is never fatal.
+    ///
+    /// On platforms without a real modem (sim, STM32) `connect_tcp` returns
+    /// `Err` immediately on the first attempt and the loop exits quickly.
+    async fn publish_ota_server(&mut self, operating_mode: OperatingMode) {
+        let cloud_info = self.provisioning_info.as_ref().map(|p| {
+            let mut psk_bytes = [0u8; 32];
+            psk_bytes.copy_from_slice(&p.psk[..]);
+            (p.device_id, psk_bytes)
+        });
+        let Some((device_id, psk_bytes)) = cloud_info else {
+            return;
+        };
+
+        const OTA_HOST: &str = "23.251.128.10";
+        const OTA_PORT: u16 = 8888;
+
+        for attempt in 1u8..=10 {
+            // ensure_modem_active() is a no-op when already active; on attempt 1
+            // after the pre-OTA uninitialize() it powers the modem back on so
+            // try_ota_once() always runs with an active modem.
+            if self.ensure_modem_active().await.is_err() {
+                defmt::warn!("Publisher: OTA modem activation failed, giving up");
+                return;
+            }
+            match self
+                .try_ota_once(device_id, &psk_bytes, OTA_HOST, OTA_PORT, operating_mode)
+                .await
+            {
+                Ok(()) => {
+                    defmt::info!("Publisher: OTA server session complete");
+                    return;
+                }
+                Err(_) => {
+                    defmt::warn!("Publisher: OTA attempt {}/10 failed", attempt);
+                    self.uninitialize().await;
+                    if attempt < 10 {
+                        embassy_time::Timer::after(embassy_time::Duration::from_secs(5)).await;
+                    }
+                }
+            }
+        }
+        defmt::warn!("Publisher: OTA failed all 10 attempts, continuing");
+    }
+
+    /// Single OTA connection attempt. Returns `Ok` only if the `SystemVital`
+    /// was successfully sent.
+    async fn try_ota_once(
+        &mut self,
+        device_id: DeviceId,
+        psk_bytes: &[u8; 32],
+        host: &str,
+        port: u16,
+        operating_mode: OperatingMode,
+    ) -> Result<(), ClientError> {
+        let micros = embassy_time::Instant::now().as_micros();
+        let mut nonce_bytes = [0u8; 32];
+        nonce_bytes[..8].copy_from_slice(&micros.to_le_bytes());
+        let mut seed_bytes = [0u8; 16];
+        seed_bytes[..8].copy_from_slice(&micros.wrapping_add(1).to_le_bytes());
+
+        let nonce = Nonce::from(&nonce_bytes);
+        let seed = Iv::from(&seed_bytes);
+        let psk = Psk::from(psk_bytes);
+        let crypto =
+            AesCrypto::new(&psk, nonce, seed).map_err(|_| ClientError::UnexpectedEof)?;
+
+        defmt::info!("Publisher: dialing OTA server {}:{}", host, port);
+        let stream = self
+            .telemetry_ctx
+            .modem
+            .connect_tcp(host, port)
+            .await
+            .map_err(|_| ClientError::UnexpectedEof)?;
+
+        // OTA server uses device UUID announce (no IMEI).
+        let mut client =
+            ElevateClient::connect_stream(stream, device_id, None, nonce_bytes, crypto)
+                .await
+                .map_err(|_| ClientError::UnexpectedEof)?;
+
+        let uptime_secs = embassy_time::Instant::now().as_micros() / 1_000_000;
+        let mut version_map =
+            heapless::LinearMap::<heapless::String<32>, heapless::String<32>, 8>::new();
+        let _ = version_map.insert(
+            heapless::String::try_from("application").unwrap_or_default(),
+            heapless::String::try_from(env!("CARGO_PKG_VERSION")).unwrap_or_default(),
+        );
+        let vital = SystemVital {
+            uptime: uptime_secs,
+            restarts: 0,
+            mode: operating_mode,
+            version_map,
+            active_application_bank: self.active_bank,
+        };
+
+        let mut tmp = [0u8; 128];
+        let len =
+            msgpck_rs::pack_slice(&mut tmp, &vital).map_err(|_| ClientError::UnexpectedEof)?;
+        let msg = v2::Message::from_payload(v2::Payload::Publish(v2::Publish {
+            characteristic_id: 34u16,
+            payload: &tmp[..len],
+            timestamp: None,
+        }));
+        client
+            .send(&msg)
+            .await
+            .map_err(|_| ClientError::UnexpectedEof)?;
+
+        defmt::info!("Publisher: OTA SystemVital sent OK");
         Ok(())
     }
 }

@@ -64,7 +64,13 @@ const STATE_CHANNEL_SUBS: usize = 1;
 const STATE_CHANNEL_PUBS: usize = 1;
 
 static STATE_CHANNEL: StaticCell<
-    PubSubChannel<CriticalSectionRawMutex, SharedVehicleState, STATE_CHANNEL_CAP, STATE_CHANNEL_SUBS, STATE_CHANNEL_PUBS>,
+    PubSubChannel<
+        CriticalSectionRawMutex,
+        SharedVehicleState,
+        STATE_CHANNEL_CAP,
+        STATE_CHANNEL_SUBS,
+        STATE_CHANNEL_PUBS,
+    >,
 > = StaticCell::new();
 
 // ─── ESP32-S3 Entry Point ─────────────────────────────────────────────────────
@@ -89,10 +95,19 @@ async fn main(spawner: embassy_executor::Spawner) {
     let hw = ports_esp32s3::init_hardware(spawner).await;
 
     let telemetry_ctx = TelemetryContext::new(hw.modem, heapless::String::new());
-    let control_ctx   = ControlContext::new(hw.can_bus, hw.vcu_io);
+    let control_ctx = ControlContext::new(hw.can_bus, hw.vcu_io);
 
     let mut storage = ports_esp32s3::Esp32Storage::<ApplicationData>::new();
     let mut provisioning_info = storage.read_provision_info();
+
+    match &provisioning_info {
+        Some(p) => defmt::info!(
+            "Provisioning: device_id={} url={}",
+            p.device_id,
+            p.url.as_str()
+        ),
+        None => defmt::warn!("Provisioning: no provisioning info found"),
+    }
 
     // Phase 7: initialise the OTA handler, determine the active firmware bank,
     // and mark the current boot as successful so the bootloader won't roll back.
@@ -101,8 +116,12 @@ async fn main(spawner: embassy_executor::Spawner) {
         .expect("OTA handler init failed");
 
     let active_bank = match ota.current_bank() {
-        elevate_firmware_esp::ota::Bank::Bank0 => elevate_characteristics::core::ApplicationBank::Bank0,
-        elevate_firmware_esp::ota::Bank::Bank1 => elevate_characteristics::core::ApplicationBank::Bank1,
+        elevate_firmware_esp::ota::Bank::Bank0 => {
+            elevate_characteristics::core::ApplicationBank::Bank0
+        }
+        elevate_firmware_esp::ota::Bank::Bank1 => {
+            elevate_characteristics::core::ApplicationBank::Bank1
+        }
         elevate_firmware_esp::ota::Bank::Unknown => {
             defmt::warn!("OTA: unknown boot bank — assuming Bank0");
             elevate_characteristics::core::ApplicationBank::Bank0
@@ -114,10 +133,18 @@ async fn main(spawner: embassy_executor::Spawner) {
 
     let ota_storage = elevate_firmware_esp::storage::ApplicationStorage::<ApplicationData>::new();
 
-    let app_ctx = AppContext::new(storage, active_bank, provisioning_info)
-        .with_ota(ota, ota_storage);
+    let app_ctx =
+        AppContext::new(storage, active_bank, provisioning_info).with_ota(ota, ota_storage);
 
-    start_business_logic(telemetry_ctx, control_ctx, app_ctx, hw.gnss, hw.accel, hw.sms).await;
+    start_business_logic(
+        telemetry_ctx,
+        control_ctx,
+        app_ctx,
+        hw.gnss,
+        hw.accel,
+        hw.sms,
+    )
+    .await;
 }
 
 // ─── STM32F105RB (VCU board) Entry Point ──────────────────────────────────────
@@ -133,12 +160,24 @@ async fn main(spawner: embassy_executor::Spawner) {
     let hw = ports_stm32f105rb::init_hardware(spawner);
 
     let telemetry_ctx = TelemetryContext::new(hw.modem, heapless::String::new());
-    let control_ctx   = ControlContext::new(hw.can_bus, hw.gpio);
+    let control_ctx = ControlContext::new(hw.can_bus, hw.gpio);
 
     let storage: ports_stm32f105rb::Stm32F105Storage<ApplicationData> = Default::default();
-    let app_ctx = AppContext::new(storage, elevate_characteristics::core::ApplicationBank::Bank0, None);
+    let app_ctx = AppContext::new(
+        storage,
+        elevate_characteristics::core::ApplicationBank::Bank0,
+        None,
+    );
 
-    start_business_logic(telemetry_ctx, control_ctx, app_ctx, hw.gnss, hw.accel, hw.sms).await;
+    start_business_logic(
+        telemetry_ctx,
+        control_ctx,
+        app_ctx,
+        hw.gnss,
+        hw.accel,
+        hw.sms,
+    )
+    .await;
 }
 
 // ─── Linux Simulation Entry Point ─────────────────────────────────────────────
@@ -151,12 +190,24 @@ async fn main(_spawner: embassy_executor::Spawner) {
     let hw = ports_sim::init_hardware();
 
     let telemetry_ctx = TelemetryContext::new(hw.modem, heapless::String::new());
-    let control_ctx   = ControlContext::new(hw.can_bus, hw.vcu_io);
+    let control_ctx = ControlContext::new(hw.can_bus, hw.vcu_io);
 
     let storage: ports_sim::SimStorage<ApplicationData> = Default::default();
-    let app_ctx = AppContext::new(storage, elevate_characteristics::core::ApplicationBank::Bank0, None);
+    let app_ctx = AppContext::new(
+        storage,
+        elevate_characteristics::core::ApplicationBank::Bank0,
+        None,
+    );
 
-    start_business_logic(telemetry_ctx, control_ctx, app_ctx, hw.gnss, hw.accel, hw.sms).await;
+    start_business_logic(
+        telemetry_ctx,
+        control_ctx,
+        app_ctx,
+        hw.gnss,
+        hw.accel,
+        hw.sms,
+    )
+    .await;
 }
 
 // ─── Core Business Logic ──────────────────────────────────────────────────────
@@ -225,26 +276,37 @@ pub async fn start_business_logic<M, C, I, S, G, A, H>(
             telemetry_ctx,
             state_sub,
             app_ctx.provisioning_info,
+            app_ctx.active_bank,
         );
         loop {
             let mode = scheduler.wait_for_next_cycle().await;
+            let mut backoff_secs: u64 = 5;
             loop {
                 match publisher.publish(mode).await {
                     Ok(()) => break,
                     Err(_e) => {
-                        defmt::error!("Publisher: cycle failed, retrying in 5 s...");
-                        embassy_time::Timer::after(embassy_time::Duration::from_secs(5)).await;
+                        defmt::error!("Publisher: cycle failed, retrying in {} s...", backoff_secs);
+                        embassy_time::Timer::after(embassy_time::Duration::from_secs(backoff_secs))
+                            .await;
+                        backoff_secs = (backoff_secs * 2).min(300);
                     }
                 }
             }
         }
     };
 
-    let gnss_loop  = telemetry::gnss_task::gnss_loop(gnss);
+    let gnss_loop = telemetry::gnss_task::gnss_loop(gnss);
     let accel_loop = telemetry::accel_task::accel_loop(accel);
-    let sms_loop   = telemetry::sms::sms_loop(sms);
+    let sms_loop = telemetry::sms::sms_loop(sms);
 
-    join5(vcu_loop, publisher_loop, gnss_loop, accel_loop, join(can_poll_loop, sms_loop)).await;
+    join5(
+        vcu_loop,
+        publisher_loop,
+        gnss_loop,
+        accel_loop,
+        join(can_poll_loop, sms_loop),
+    )
+    .await;
 }
 // ─── Startup Banner ──────────────────────────────────────────────────────────
 
@@ -256,14 +318,17 @@ fn print_banner() {
     defmt::info!(" ");
     defmt::info!("┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓");
     defmt::info!("┃                                              ┃");
-    defmt::info!("┃   ▶▶  EDGE PLUS CONTROLLER  ◀◀               ┃");
+    defmt::info!("┃         >>  EDGE PLUS CONTROLLER  <<         ┃");
     #[cfg(feature = "port-esp32s3")]
-    defmt::info!("┃       Hardware: ESP32-S3                     ┃");
+    defmt::info!("┃              Hardware: ESP32-S3              ┃");
     #[cfg(feature = "port-stm32f105rb")]
-    defmt::info!("┃       Hardware: STM32F105RB                  ┃");
+    defmt::info!("┃            Hardware: STM32F105RB             ┃");
     #[cfg(feature = "port-sim")]
-    defmt::info!("┃       Hardware: Simulation                   ┃");
-    defmt::info!("┃       Firmware v{}                        ┃", env!("CARGO_PKG_VERSION"));
+    defmt::info!("┃             Hardware: Simulation             ┃");
+    defmt::info!(
+        "┃               Firmware v{}                ┃",
+        env!("CARGO_PKG_VERSION")
+    );
     defmt::info!("┃                                              ┃");
     defmt::info!("┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛");
     defmt::info!(" ");

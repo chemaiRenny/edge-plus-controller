@@ -135,7 +135,7 @@ impl RoamConfig {
             high_frequency_trigger_timeout: 2 * 60,
             high_frequency_vitals_update_rate: 10,
             low_frequency_location_timeout: 10 * 60,
-            low_frequency_report_interval: 60 * 60 * 8,
+            low_frequency_report_interval: 15,
         })
     }
 }

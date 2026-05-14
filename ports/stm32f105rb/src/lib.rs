@@ -118,7 +118,13 @@ fn bxcan_frame_to_can(frame: &Frame) -> CanFrame {
     let mut data = [0u8; 8];
     let dlc = raw.len().min(8);
     data[..dlc].copy_from_slice(&raw[..dlc]);
-    CanFrame { id, is_extended, is_remote: false, data, dlc }
+    CanFrame {
+        id,
+        is_extended,
+        is_remote: false,
+        data,
+        dlc,
+    }
 }
 
 // ─── CAN background tasks ─────────────────────────────────────────────────────
@@ -167,22 +173,21 @@ async fn can1_tx_task(mut tx: CanTx<'static>) {
 
 /// Sends periodic RTR/keepalive frames on CAN1 and CAN2.
 #[embassy_executor::task]
-async fn send_rtrs_task(
-    mut can1_tx: CanTx<'static>,
-    mut can2_tx: CanTx<'static>,
-) {
+async fn send_rtrs_task(mut can1_tx: CanTx<'static>, mut can2_tx: CanTx<'static>) {
     const RTR_PERIOD: embassy_time::Duration = embassy_time::Duration::from_secs(1);
 
     let motor_keepalive = Frame::new_remote(
         ExtendedId::new(0x1026105A).expect("out of range for 29-bit integer"),
         8,
-    ).expect("valid motor keepalive frame");
+    )
+    .expect("valid motor keepalive frame");
 
     let bms_requests: [Frame; 20] = core::array::from_fn(|i| {
         Frame::new_data(
             StandardId::new(256 + i as u16).expect("out of range for 11-bit integer"),
             &[],
-        ).expect("valid BMS request frame")
+        )
+        .expect("valid BMS request frame")
     });
 
     loop {
@@ -207,10 +212,10 @@ async fn send_rtrs_task(
 /// | PC13 | Input     | Low = active (pull-up)    |
 /// | PB6  | Input     | Low = active (pull-up)    |
 pub struct Stm32F105Gpio {
-    relay_out:    Output<'static>,
-    input_pa0:    ExtiInput<'static>,
-    input_pc13:   ExtiInput<'static>,
-    input_pb6:    ExtiInput<'static>,
+    relay_out: Output<'static>,
+    input_pa0: ExtiInput<'static>,
+    input_pc13: ExtiInput<'static>,
+    input_pb6: ExtiInput<'static>,
 }
 
 impl VcuIo for Stm32F105Gpio {
@@ -295,12 +300,12 @@ impl CellularModem for Stm32F105Modem {
 
 /// Owned bundle of all STM32F105RB hardware drivers.
 pub struct Stm32F105Hardware {
-    pub modem:   Stm32F105Modem,
-    pub sms:     NullSmsStream,
+    pub modem: Stm32F105Modem,
+    pub sms: NullSmsStream,
     pub can_bus: Stm32F105CanBus,
-    pub gpio:    Stm32F105Gpio,
-    pub gnss:    NullGnss,
-    pub accel:   NullAccelerometer,
+    pub gpio: Stm32F105Gpio,
+    pub gnss: NullGnss,
+    pub accel: NullAccelerometer,
 }
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
@@ -347,15 +352,15 @@ pub fn init_hardware(spawner: embassy_executor::Spawner) -> Stm32F105Hardware {
     // PC1 — start HIGH (relay open = not engaged).
     let relay_out = Output::new(p.PC1, Level::High, Speed::Low);
     // PA0 — no pull (external pull on board).
-    let input_pa0  = ExtiInput::new(p.PA0,  p.EXTI0,  Pull::None);
+    let input_pa0 = ExtiInput::new(p.PA0, p.EXTI0, Pull::None);
     // PC13 — pull-up; low = active.
     let input_pc13 = ExtiInput::new(p.PC13, p.EXTI13, Pull::Up);
     // PB6  — pull-up; low = active.
-    let input_pb6  = ExtiInput::new(p.PB6,  p.EXTI6,  Pull::Up);
+    let input_pb6 = ExtiInput::new(p.PB6, p.EXTI6, Pull::Up);
 
     Stm32F105Hardware {
-        modem:   Stm32F105Modem,
-        sms:     NullSmsStream,
+        modem: Stm32F105Modem,
+        sms: NullSmsStream,
         can_bus: Stm32F105CanBus,
         gpio: Stm32F105Gpio {
             relay_out,
@@ -363,7 +368,7 @@ pub fn init_hardware(spawner: embassy_executor::Spawner) -> Stm32F105Hardware {
             input_pc13,
             input_pb6,
         },
-        gnss:  NullGnss,
+        gnss: NullGnss,
         accel: NullAccelerometer,
     }
 }

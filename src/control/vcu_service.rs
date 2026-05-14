@@ -47,9 +47,9 @@ use crate::control::can_logic::handle_frame;
 use crate::control::control_context::ControlContext;
 use bsp::can::CanBus;
 use bsp::io::VcuIo;
+use elevate_characteristics_roam::{Ignition, LockState, LockStatus, Tamper, TamperStatus};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::pubsub::Publisher as PubSubPublisher;
-use elevate_characteristics_roam::{Ignition, LockState, LockStatus, Tamper, TamperStatus};
 
 /// Start the VCU service loop.
 ///

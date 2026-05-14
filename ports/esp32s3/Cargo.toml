@@ -27,7 +27,7 @@ esp-backtrace = { version = "0.15.1", features = [
 # ── Embassy async runtime ─────────────────────────────────────────────────────
 # NOTE: esp-hal-embassy manages the executor arch; do NOT add arch-xtensa here.
 embassy-executor = { version = "0.7.0", features = [
-    "task-arena-size-12288",
+    "task-arena-size-20480",
     "defmt",
 ] }
 embassy-time  = { version = "0.4.0", default-features = false }

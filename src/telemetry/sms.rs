@@ -1,5 +1,5 @@
-use core::fmt::Write as FmtWrite;
 use bsp::comms::{ReceivedSms, SmsHandler};
+use core::fmt::Write as FmtWrite;
 use heapless::String;
 
 use crate::control::immobilizer::{LockReason, LAST_LOCK_REASON, PENDING_LOCK_REQUEST};
@@ -31,11 +31,21 @@ impl SmsCommand {
         let text = text.trim();
         let command = text.strip_prefix(SMS_PASSWORD)?.trim();
 
-        if command.starts_with("test")          { return Some(SmsCommand::Test); }
-        if command.starts_with("ggps")          { return Some(SmsCommand::Ggps); }
-        if command.starts_with("getio")         { return Some(SmsCommand::GetIo); }
-        if command.starts_with("cpureset")      { return Some(SmsCommand::CpuReset); }
-        if command.starts_with("getlockreason") { return Some(SmsCommand::GetLockReason); }
+        if command.starts_with("test") {
+            return Some(SmsCommand::Test);
+        }
+        if command.starts_with("ggps") {
+            return Some(SmsCommand::Ggps);
+        }
+        if command.starts_with("getio") {
+            return Some(SmsCommand::GetIo);
+        }
+        if command.starts_with("cpureset") {
+            return Some(SmsCommand::CpuReset);
+        }
+        if command.starts_with("getlockreason") {
+            return Some(SmsCommand::GetLockReason);
+        }
 
         if command.starts_with("setdigout") {
             let (_, val_str) = command.split_once(' ')?;
@@ -67,12 +77,16 @@ pub async fn handle_sms(sms: &ReceivedSms) -> Option<String<160>> {
             let mut msg = String::new();
             match fix {
                 Some(f) if f.fix_quality > 0 => {
-                    write!(msg,
+                    write!(
+                        msg,
                         "Lat:{} Lon:{} http://maps.google.com/?q={},{}",
                         f.latitude, f.longitude, f.latitude, f.longitude
-                    ).ok()?;
+                    )
+                    .ok()?;
                 }
-                _ => { write!(msg, "No GPS fix").ok()?; }
+                _ => {
+                    write!(msg, "No GPS fix").ok()?;
+                }
             }
             msg
         }
@@ -80,7 +94,11 @@ pub async fn handle_sms(sms: &ReceivedSms) -> Option<String<160>> {
         SmsCommand::GetIo => {
             let pending = PENDING_LOCK_REQUEST.lock().await;
             let locked = pending.unwrap_or(false);
-            if locked { "DO1:1".into() } else { "DO1:0".into() }
+            if locked {
+                "DO1:1".into()
+            } else {
+                "DO1:0".into()
+            }
         }
 
         SmsCommand::SetDigOut(val) => {
@@ -103,9 +121,9 @@ pub async fn handle_sms(sms: &ReceivedSms) -> Option<String<160>> {
 
         SmsCommand::GetLockReason => match *LAST_LOCK_REASON.lock().await {
             Some(LockReason::SimCardNotDetected) => "LR:no_sim".into(),
-            Some(LockReason::Cloud)              => "LR:cloud".into(),
-            Some(LockReason::Sms)                => "LR:sms".into(),
-            None                                 => "LR:none".into(),
+            Some(LockReason::Cloud) => "LR:cloud".into(),
+            Some(LockReason::Sms) => "LR:sms".into(),
+            None => "LR:none".into(),
         },
     };
 
@@ -129,7 +147,10 @@ pub async fn sms_loop(mut sms: impl SmsHandler) -> ! {
                         defmt::warn!("SMS: failed to send reply to {}", received.sender.as_str());
                     }
                 } else {
-                    defmt::warn!("SMS: unrecognised command from {}", received.sender.as_str());
+                    defmt::warn!(
+                        "SMS: unrecognised command from {}",
+                        received.sender.as_str()
+                    );
                 }
             }
             Err(_) => {
@@ -175,7 +196,10 @@ mod tests {
 
     #[test]
     fn parses_ggps() {
-        assert!(matches!(SmsCommand::from_sms("test 7182 ggps"), Some(SmsCommand::Ggps)));
+        assert!(matches!(
+            SmsCommand::from_sms("test 7182 ggps"),
+            Some(SmsCommand::Ggps)
+        ));
     }
 
     #[test]

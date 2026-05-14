@@ -19,7 +19,6 @@
 // `embassy_executor::task` macro both require this nightly feature.
 #![feature(impl_trait_in_assoc_type)]
 
-
 use bsp::can::{CanBus, CanFrame};
 use bsp::comms::{CellularModem, ReceivedSms, SimStatus, SmsHandler};
 use bsp::gnss::{GnssFix, GnssReceiver};
@@ -27,27 +26,30 @@ use bsp::io::VcuIo;
 use bsp::motion::{AccelEvent, Accelerometer, HarshEvent, HarshEventKind};
 use bsp::storage::AppStorage;
 
-use eg915u::modem::{Modem, SmsStream as Eg915uSmsStream, NetworkModeConfig, RadioAccessTechnology, RegistrationConfig};
+use eg915u::modem::{
+    Modem, NetworkModeConfig, RadioAccessTechnology, RegistrationConfig,
+    SmsStream as Eg915uSmsStream,
+};
 use elevate_board_esp::boards::a4c::{Board, ImmobilizePin};
 use elevate_firmware_esp::modem::{ModemPins, UarteComponents};
 use elevate_firmware_esp::storage::ApplicationStorage;
+use embassy_executor::Spawner;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::channel::Channel;
+use embedded_can::Frame as _;
+use esp_hal::Async;
+use esp_hal::gpio::Input;
+use esp_hal::i2c::master::I2c;
+use esp_hal::peripherals::TIMG0;
+use esp_hal::rtc_cntl::SocResetReason;
+use esp_hal::time::Duration;
+use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
+use esp_hal::twai::{BaudRate, EspTwaiFrame, TwaiConfiguration, TwaiMode, TwaiRx, TwaiTx};
 use lc760z::Lc760z;
 use lis2dh12::asynch::Lis2dh12 as Lis2dh12Driver;
 use lis2dh12::{Aoi6d, Mode, Odr, SlaveAddr};
 use memory_layout::provisioning::ProvisionInfo;
 use msgpck_rs::{MsgPack, MsgUnpack};
-use embassy_executor::Spawner;
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::channel::Channel;
-use embedded_can::Frame as _;
-use esp_hal::gpio::Input;
-use esp_hal::i2c::master::I2c;
-use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
-use esp_hal::time::Duration;
-use esp_hal::peripherals::TIMG0;
-use esp_hal::rtc_cntl::SocResetReason;
-use esp_hal::twai::{BaudRate, EspTwaiFrame, TwaiConfiguration, TwaiMode, TwaiRx, TwaiTx};
-use esp_hal::Async;
 
 // ─── CAN Static Channels ──────────────────────────────────────────────────────
 
@@ -108,7 +110,13 @@ fn esp_to_can(frame: EspTwaiFrame) -> CanFrame {
     let dlc = src.len().min(8);
     let mut data = [0u8; 8];
     data[..dlc].copy_from_slice(&src[..dlc]);
-    CanFrame { id, is_extended, is_remote, data, dlc }
+    CanFrame {
+        id,
+        is_extended,
+        is_remote,
+        data,
+        dlc,
+    }
 }
 
 // ─── Modem ────────────────────────────────────────────────────────────────────
@@ -158,7 +166,11 @@ impl CellularModem for Esp32S3Modem {
         }
     }
 
-    async fn connect_tcp(&mut self, host: &str, port: u16) -> Result<eg915u::tcp::TcpStream<'static>, ()> {
+    async fn connect_tcp(
+        &mut self,
+        host: &str,
+        port: u16,
+    ) -> Result<eg915u::tcp::TcpStream<'static>, ()> {
         self.inner.connect_tcp(host, port).await.map_err(|_| ())
     }
 
@@ -172,7 +184,10 @@ impl CellularModem for Esp32S3Modem {
     }
 
     async fn sync_ntp(&mut self, server: &str, _timeout_secs: Option<u32>) -> Result<(), ()> {
-        self.inner.sync_ntp(server.into(), None).await.map_err(|_| ())
+        self.inner
+            .sync_ntp(server.into(), None)
+            .await
+            .map_err(|_| ())
     }
 }
 
@@ -194,7 +209,7 @@ impl SmsHandler for Esp32S3SmsStream {
     async fn wait_for_sms(&mut self) -> Result<ReceivedSms, ()> {
         let sms = self.inner.read_sms().await.map_err(|_| ())?;
         Ok(ReceivedSms {
-            sender:  sms.sender,
+            sender: sms.sender,
             message: sms.message,
         })
     }
@@ -242,7 +257,7 @@ impl CanBus for Esp32S3CanBus {
 /// Tamper inputs are not wired on this board revision; `tamper_box` and
 /// `tamper_connector` always return `Ok(false)`.
 pub struct Esp32S3VcuIo {
-    ignition:      Input<'static>,
+    ignition: Input<'static>,
     immobilize_pin: ImmobilizePin,
 }
 
@@ -295,12 +310,12 @@ impl GnssReceiver for Esp32S3Gnss {
         // RMC+GGA fix (status 'A', quality > 0), so fix_quality is always 1.
         let gnss = self.inner.get_gnss().await.map_err(|_| ())?;
         Ok(GnssFix {
-            latitude:   gnss.latitude,
-            longitude:  gnss.longitude,
-            speed_kmh:  gnss.speed,
+            latitude: gnss.latitude,
+            longitude: gnss.longitude,
+            speed_kmh: gnss.speed,
             altitude_m: gnss.altitude,
             fix_quality: 1,
-            hdop:       gnss.hdop,
+            hdop: gnss.hdop,
         })
     }
 }
@@ -318,7 +333,7 @@ impl GnssReceiver for Esp32S3Gnss {
 /// - Braking:      400 mg (0.40 g)
 /// - Cornering:    350 mg (0.35 g)
 pub struct Esp32S3Accel {
-    inner:   Option<Lis2dh12Driver<I2c<'static, Async>>>,
+    inner: Option<Lis2dh12Driver<I2c<'static, Async>>>,
     int_pin: Input<'static>,
 }
 
@@ -350,8 +365,8 @@ impl Accelerometer for Esp32S3Accel {
         let longitudinal_g = y_g.abs();
         let lateral_g = x_g.abs();
 
-        const ACCEL_G: f32  = 0.30;
-        const BRAKE_G: f32  = 0.40;
+        const ACCEL_G: f32 = 0.30;
+        const BRAKE_G: f32 = 0.40;
         const CORNER_G: f32 = 0.35;
 
         if lateral_g > CORNER_G {
@@ -390,7 +405,10 @@ impl Accelerometer for Esp32S3Accel {
 /// chip, regardless of *which* task caused the hang.
 #[embassy_executor::task]
 async fn watchdog_task(mut wdt: Wdt<TIMG0<'static>>) {
-    defmt::info!("Watchdog: started (timeout {}s, feed every 10s)", WATCHDOG_TIMEOUT_SECS);
+    defmt::info!(
+        "Watchdog: started (timeout {}s, feed every 10s)",
+        WATCHDOG_TIMEOUT_SECS
+    );
     loop {
         wdt.feed();
         embassy_time::Timer::after_secs(10).await;
@@ -404,12 +422,12 @@ async fn watchdog_task(mut wdt: Wdt<TIMG0<'static>>) {
 /// Constructed once in `main` by [`init_hardware`] and immediately
 /// decomposed into the three domain contexts.
 pub struct Esp32S3Hardware {
-    pub modem:   Esp32S3Modem,
-    pub sms:     Esp32S3SmsStream,
+    pub modem: Esp32S3Modem,
+    pub sms: Esp32S3SmsStream,
     pub can_bus: Esp32S3CanBus,
-    pub vcu_io:  Esp32S3VcuIo,
-    pub gnss:    Esp32S3Gnss,
-    pub accel:   Esp32S3Accel,
+    pub vcu_io: Esp32S3VcuIo,
+    pub gnss: Esp32S3Gnss,
+    pub accel: Esp32S3Accel,
 }
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
@@ -455,25 +473,25 @@ const WATCHDOG_TIMEOUT_SECS: u64 = 30;
 fn log_reset_reason() {
     use esp_hal::system::reset_reason;
     let reason = match reset_reason() {
-        Some(SocResetReason::ChipPowerOn)   => "Power-on (POR)",
-        Some(SocResetReason::CoreSw)        => "Software reset (RTC_CNTL_SW_SYS_RST)",
+        Some(SocResetReason::ChipPowerOn) => "Power-on (POR)",
+        Some(SocResetReason::CoreSw) => "Software reset (RTC_CNTL_SW_SYS_RST)",
         Some(SocResetReason::CoreDeepSleep) => "Deep-sleep wakeup",
-        Some(SocResetReason::CoreMwdt0)     => "Watchdog reset — MWDT0 (Timer Group 0)",
-        Some(SocResetReason::CoreMwdt1)     => "Watchdog reset — MWDT1 (Timer Group 1)",
-        Some(SocResetReason::CoreRtcWdt)    => "Watchdog reset — RTC WDT (digital core)",
-        Some(SocResetReason::CpuMwdt0)      => "Watchdog reset — MWDT0 (CPU only)",
-        Some(SocResetReason::CpuSw)         => "Software reset (CPU only)",
-        Some(SocResetReason::CpuRtcWdt)     => "Watchdog reset — RTC WDT (CPU only)",
-        Some(SocResetReason::SysBrownOut)   => "Brown-out reset (VDD unstable)",
-        Some(SocResetReason::SysRtcWdt)     => "Watchdog reset — RTC WDT (system + RTC)",
-        Some(SocResetReason::CpuMwdt1)      => "Watchdog reset — MWDT1 (CPU only)",
-        Some(SocResetReason::SysSuperWdt)   => "Super watchdog reset",
-        Some(SocResetReason::SysClkGlitch)  => "Clock glitch reset",
-        Some(SocResetReason::CoreEfuseCrc)  => "eFuse CRC error reset",
-        Some(SocResetReason::CoreUsbUart)   => "USB-UART reset",
-        Some(SocResetReason::CoreUsbJtag)   => "USB-JTAG reset",
+        Some(SocResetReason::CoreMwdt0) => "Watchdog reset — MWDT0 (Timer Group 0)",
+        Some(SocResetReason::CoreMwdt1) => "Watchdog reset — MWDT1 (Timer Group 1)",
+        Some(SocResetReason::CoreRtcWdt) => "Watchdog reset — RTC WDT (digital core)",
+        Some(SocResetReason::CpuMwdt0) => "Watchdog reset — MWDT0 (CPU only)",
+        Some(SocResetReason::CpuSw) => "Software reset (CPU only)",
+        Some(SocResetReason::CpuRtcWdt) => "Watchdog reset — RTC WDT (CPU only)",
+        Some(SocResetReason::SysBrownOut) => "Brown-out reset (VDD unstable)",
+        Some(SocResetReason::SysRtcWdt) => "Watchdog reset — RTC WDT (system + RTC)",
+        Some(SocResetReason::CpuMwdt1) => "Watchdog reset — MWDT1 (CPU only)",
+        Some(SocResetReason::SysSuperWdt) => "Super watchdog reset",
+        Some(SocResetReason::SysClkGlitch) => "Clock glitch reset",
+        Some(SocResetReason::CoreEfuseCrc) => "eFuse CRC error reset",
+        Some(SocResetReason::CoreUsbUart) => "USB-UART reset",
+        Some(SocResetReason::CoreUsbJtag) => "USB-JTAG reset",
         Some(SocResetReason::CorePwrGlitch) => "Power glitch reset",
-        None                                => "Unknown reset reason",
+        None => "Unknown reset reason",
     };
     defmt::info!("Reset reason: {}", reason);
 }
@@ -487,7 +505,10 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32S3Hardware {
     // Configure and enable the Main Watchdog Timer (MWDT0).
     // Feeding is handled by the dedicated `watchdog_task` — see below.
     let mut wdt = timg0.wdt;
-    wdt.set_timeout(MwdtStage::Stage0, Duration::from_secs(WATCHDOG_TIMEOUT_SECS));
+    wdt.set_timeout(
+        MwdtStage::Stage0,
+        Duration::from_secs(WATCHDOG_TIMEOUT_SECS),
+    );
     wdt.enable();
     spawner.must_spawn(watchdog_task(wdt));
     esp_hal_embassy::init(timg0.timer0);
@@ -506,10 +527,10 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32S3Hardware {
 
     let uarte_components = UarteComponents {
         uart: board.UART0,
-        rxd:  board.modem_serial.rxd,
-        txd:  board.modem_serial.txd,
-        cts:  board.modem_serial.cts,
-        rts:  board.modem_serial.rts,
+        rxd: board.modem_serial.rxd,
+        txd: board.modem_serial.txd,
+        cts: board.modem_serial.cts,
+        rts: board.modem_serial.rts,
         config: esp_hal::uart::Config::default(),
     };
 
@@ -549,14 +570,11 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32S3Hardware {
         .expect("LC760z init failed");
 
     // Accelerometer: LIS2DH12 on I2C0 (SDA=GPIO14, SCL=GPIO15), INT1=GPIO38.
-    let i2c = esp_hal::i2c::master::I2c::new(
-        board.I2C0,
-        esp_hal::i2c::master::Config::default(),
-    )
-    .expect("I2C0 init failed")
-    .with_sda(board.i2c_pins.sda)
-    .with_scl(board.i2c_pins.scl)
-    .into_async();
+    let i2c = esp_hal::i2c::master::I2c::new(board.I2C0, esp_hal::i2c::master::Config::default())
+        .expect("I2C0 init failed")
+        .with_sda(board.i2c_pins.sda)
+        .with_scl(board.i2c_pins.scl)
+        .into_async();
 
     let accel_inner = match Lis2dh12Driver::new(i2c, SlaveAddr::Alternative(true)).await {
         Ok(mut accel) => {
@@ -581,16 +599,16 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32S3Hardware {
     };
 
     Esp32S3Hardware {
-        modem:   Esp32S3Modem { inner: modem_inner },
-        sms:     Esp32S3SmsStream { inner: sms_stream },
+        modem: Esp32S3Modem { inner: modem_inner },
+        sms: Esp32S3SmsStream { inner: sms_stream },
         can_bus: Esp32S3CanBus,
-        vcu_io:  Esp32S3VcuIo {
-            ignition:       board.ignition_pin,
+        vcu_io: Esp32S3VcuIo {
+            ignition: board.ignition_pin,
             immobilize_pin: board.immobilize_pin,
         },
-        gnss:  Esp32S3Gnss { inner: gnss },
+        gnss: Esp32S3Gnss { inner: gnss },
         accel: Esp32S3Accel {
-            inner:   accel_inner,
+            inner: accel_inner,
             int_pin: board.accelerometer_int,
         },
     }

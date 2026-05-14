@@ -24,10 +24,10 @@
 //!
 //! - [ ] Move `IMMOBILIZER_CONFIG` from globals into `ControlContext`
 
-use bsp::io::VcuIo;
-use bsp::storage::AppStorage;
 use crate::application_data::ApplicationData;
 use crate::telemetry::gnss_state::LAST_GNSS;
+use bsp::io::VcuIo;
+use bsp::storage::AppStorage;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 use embassy_time::{Duration, Instant};
@@ -48,8 +48,7 @@ pub static LAST_ACCELEROMETER_INTERRUPT: Mutex<CriticalSectionRawMutex, Option<I
 pub static PENDING_LOCK_REQUEST: Mutex<CriticalSectionRawMutex, Option<bool>> = Mutex::new(None);
 
 /// The reason the last lock was applied.  Used for logging and telemetry.
-pub static LAST_LOCK_REASON: Mutex<CriticalSectionRawMutex, Option<LockReason>> =
-    Mutex::new(None);
+pub static LAST_LOCK_REASON: Mutex<CriticalSectionRawMutex, Option<LockReason>> = Mutex::new(None);
 
 /// Why the immobilizer was last engaged.
 #[derive(Clone, Copy, defmt::Format)]

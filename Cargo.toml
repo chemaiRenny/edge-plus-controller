@@ -25,7 +25,7 @@ elevate-characteristics-roam = { git = "ssh://git@thetc.dev/roam/elevate-busines
 elevate-characteristics = { registry = "elevate-shared", version = "=0.6.8-roam.1", default-features = false, features = ["defmt", "msgpck-rs"] }
 elevate-protocol = { registry = "elevate-shared", version = "4.0.0-alpha.4", default-features = false, features = ["defmt"] }
 elevate-sdk = { registry = "elevate-shared", version = "3.4.0", default-features = false }
-embassy-executor = { version = "0.7.0", features = ["task-arena-size-12288", "defmt"] }
+embassy-executor = { version = "0.7.0", features = ["task-arena-size-20480", "defmt"] }
 embassy-sync = { version = "0.7.0", features = ["defmt"] }
 embassy-time = { version = "0.4.0", default-features = false, features = ["defmt", "defmt-timestamp-uptime"] }
 embassy-futures = { version = "0.1.1", features = ["defmt"] }

@@ -166,22 +166,22 @@ impl<T: Default + Clone> AppStorage<T> for SimStorage<T> {
 
 /// Bundle of all simulated hardware contexts, ready to pass to the core services.
 pub struct SimHardware {
-    pub modem:   SimModem,
-    pub sms:     NullSmsStream,
+    pub modem: SimModem,
+    pub sms: NullSmsStream,
     pub can_bus: SimCanBus,
-    pub vcu_io:  SimVcuIo,
-    pub gnss:    NullGnss,
-    pub accel:   NullAccelerometer,
+    pub vcu_io: SimVcuIo,
+    pub gnss: NullGnss,
+    pub accel: NullAccelerometer,
 }
 
 /// Initialise the simulation hardware bundle.
 pub fn init_hardware() -> SimHardware {
     SimHardware {
-        modem:   SimModem,
-        sms:     NullSmsStream,
+        modem: SimModem,
+        sms: NullSmsStream,
         can_bus: SimCanBus,
-        vcu_io:  SimVcuIo::default(),
-        gnss:    NullGnss,
-        accel:   NullAccelerometer,
+        vcu_io: SimVcuIo::default(),
+        gnss: NullGnss,
+        accel: NullAccelerometer,
     }
 }

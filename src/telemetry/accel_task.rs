@@ -1,5 +1,5 @@
-use bsp::motion::{AccelEvent, Accelerometer};
 use crate::control::immobilizer::LAST_ACCELEROMETER_INTERRUPT;
+use bsp::motion::{AccelEvent, Accelerometer};
 use embassy_time::{Duration, Instant, Timer};
 
 pub async fn accel_loop(mut accel: impl Accelerometer) -> ! {

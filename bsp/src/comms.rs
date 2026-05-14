@@ -63,7 +63,11 @@ pub trait SmsHandler {
     fn wait_for_sms(&mut self) -> impl Future<Output = Result<ReceivedSms, Self::Error>>;
 
     /// Send an SMS reply to `to` with body `message`.
-    fn send_sms(&mut self, to: &str, message: &str) -> impl Future<Output = Result<(), Self::Error>>;
+    fn send_sms(
+        &mut self,
+        to: &str,
+        message: &str,
+    ) -> impl Future<Output = Result<(), Self::Error>>;
 }
 
 // ─── NullSmsStream ───────────────────────────────────────────────────────────
@@ -141,7 +145,11 @@ pub trait CellularModem {
     fn wait_for_registration(&mut self) -> impl Future<Output = Result<(), Self::Error>>;
 
     /// Send an outbound SMS to the given E.164 number.
-    fn send_sms(&mut self, number: &str, message: &str) -> impl Future<Output = Result<(), Self::Error>>;
+    fn send_sms(
+        &mut self,
+        number: &str,
+        message: &str,
+    ) -> impl Future<Output = Result<(), Self::Error>>;
 
     /// Query whether the SIM card is present and accepted.
     fn check_sim_status(&mut self) -> impl Future<Output = Result<SimStatus, Self::Error>>;
