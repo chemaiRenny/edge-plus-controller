@@ -17,6 +17,42 @@
 //! with real hardware. They are only suitable for verifying the *logic*, not
 //! the *timing* or *electrical behaviour* of the system.
 
+// ─── Defmt Global Logger ──────────────────────────────────────────────────────
+
+// Provides the _defmt_* symbols required to link the binary on std targets.
+// Output is silently dropped — defmt wire format is binary and needs a
+// host-side decoder. Use println! for human-readable sim diagnostics instead.
+#[defmt::global_logger]
+struct SimLogger;
+
+static TAKEN: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+unsafe impl defmt::Logger for SimLogger {
+    fn acquire() {
+        while TAKEN
+            .compare_exchange(
+                false,
+                true,
+                core::sync::atomic::Ordering::AcqRel,
+                core::sync::atomic::Ordering::Acquire,
+            )
+            .is_err()
+        {
+            core::hint::spin_loop();
+        }
+    }
+    unsafe fn flush() {}
+    unsafe fn release() {
+        TAKEN.store(false, core::sync::atomic::Ordering::Release);
+    }
+    unsafe fn write(_bytes: &[u8]) {}
+}
+
+#[export_name = "_defmt_panic"]
+unsafe extern "C" fn defmt_panic() -> ! {
+    panic!()
+}
+
 use bsp::can::{CanBus, CanFrame};
 use bsp::comms::{CellularModem, NullSmsStream, NullTcpStream, SimStatus};
 use bsp::gnss::NullGnss;
