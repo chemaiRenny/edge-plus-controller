@@ -1,0 +1,41 @@
+[package]
+name = "ports_esp32c3"
+version = "0.1.0"
+edition = "2024"
+
+# ── Implementation status ─────────────────────────────────────────────────────
+#
+# This port is a STUB awaiting a board crate entry for the C3 PCB.
+#
+# To complete the implementation:
+#
+#   1. Add `boards::edge_c3::Board` to `elevate-board-esp` (branch "roam")
+#      mapping the C3 GPIO numbers for the target PCB.
+#
+#   2. Implement `ImmobilizeControl` for the new board's relay pin type
+#      (see ports/esp32/esp32s3/src/lib.rs for the pattern).
+#
+#   3. Fill in `init_hardware` in src/lib.rs following the esp32s3 pattern.
+#
+#   4. Enable `port-esp32c3` in the root Cargo.toml feature and add the
+#      entry point in src/main.rs.
+
+[dependencies]
+# Shared ESP32 driver implementations (chip feature forwarded here).
+ports_esp32_common = { path = "../common", features = ["esp32c3"] }
+
+bsp = { path = "../../../bsp" }
+
+# ── ESP32-C3 HAL ──────────────────────────────────────────────────────────────
+esp-hal         = { version = "1.0.0-rc.0", features = ["esp32c3", "defmt", "unstable"] }
+esp-hal-embassy = { version = "0.9.0",      features = ["esp32c3", "defmt"] }
+esp-backtrace   = { version = "0.15.1",     features = ["esp32c3", "exception-handler", "defmt"] }
+
+# ── Embassy ───────────────────────────────────────────────────────────────────
+embassy-executor = { version = "0.7.0", features = ["task-arena-size-20480", "defmt"] }
+embassy-time     = { version = "0.4.0", default-features = false }
+
+# ── Board definitions (TODO: add C3 board variant to elevate-board-esp) ───────
+# elevate-board-esp = { git = "...", branch = "roam" }
+
+defmt = "=0.3.100"

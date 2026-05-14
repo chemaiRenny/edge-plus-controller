@@ -1,3 +1,5 @@
+//! TWAI (CAN bus) driver, shared across all ESP32 boards.
+
 use bsp::can::{CanBus, CanFrame};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
@@ -7,32 +9,51 @@ use esp_hal::twai::{EspTwaiFrame, TwaiRx, TwaiTx};
 
 // ─── Static Channels ──────────────────────────────────────────────────────────
 
-static CAN_INBOX: Channel<CriticalSectionRawMutex, EspTwaiFrame, 16> = Channel::new();
+static CAN_INBOX:  Channel<CriticalSectionRawMutex, EspTwaiFrame, 16> = Channel::new();
 static CAN_OUTBOX: Channel<CriticalSectionRawMutex, EspTwaiFrame, 16> = Channel::new();
 
 // ─── Background Tasks ─────────────────────────────────────────────────────────
 
+/// Embassy task that drains the TWAI RX FIFO into the inbox channel.
+///
+/// Spawn exactly **once** in the chip port's `init_hardware`:
+///
+/// ```rust,ignore
+/// spawner.must_spawn(can_rx_task(can_rx));
+/// ```
+///
+/// The inbox holds up to 16 frames. When full, the oldest frame is silently
+/// dropped so the application always sees the freshest data rather than
+/// accumulating a stale backlog.
 #[embassy_executor::task]
-pub(crate) async fn can_rx_task(mut rx: TwaiRx<'static, Async>) {
+pub async fn can_rx_task(mut rx: TwaiRx<'static, Async>) {
     loop {
         match rx.receive_async().await {
             Ok(frame) => {
-                // Drop oldest if inbox is full — application always wants the
-                // freshest frame, not a backlog of stale data.
                 let _ = CAN_INBOX.try_send(frame);
             }
             Err(_) => {
+                // Brief back-off on bus errors to avoid spinning on a faulted bus.
                 embassy_time::Timer::after(embassy_time::Duration::from_millis(10)).await;
             }
         }
     }
 }
 
+/// Embassy task that drains the outbox channel into the TWAI TX FIFO.
+///
+/// Spawn exactly **once** in the chip port's `init_hardware`:
+///
+/// ```rust,ignore
+/// spawner.must_spawn(can_tx_task(can_tx));
+/// ```
+///
+/// Transmit errors are transient bus faults; the next frame will be attempted
+/// naturally without any retry of the dropped frame.
 #[embassy_executor::task]
-pub(crate) async fn can_tx_task(mut tx: TwaiTx<'static, Async>) {
+pub async fn can_tx_task(mut tx: TwaiTx<'static, Async>) {
     loop {
         let frame = CAN_OUTBOX.receive().await;
-        // Errors are transient bus faults; the next frame will retry naturally.
         let _ = tx.transmit_async(&frame).await;
     }
 }
@@ -62,25 +83,23 @@ fn esp_to_can(frame: EspTwaiFrame) -> CanFrame {
     let dlc = src.len().min(8);
     let mut data = [0u8; 8];
     data[..dlc].copy_from_slice(&src[..dlc]);
-    CanFrame {
-        id,
-        is_extended,
-        is_remote,
-        data,
-        dlc,
-    }
+    CanFrame { id, is_extended, is_remote, data, dlc }
 }
 
 // ─── Driver ───────────────────────────────────────────────────────────────────
 
-/// Concrete CAN bus driver for the ESP32-S3.
+/// CAN bus driver shared across all ESP32 boards.
 ///
-/// Delegates all I/O to the static [`CAN_INBOX`]/[`CAN_OUTBOX`] channels
-/// fed by [`can_rx_task`] and [`can_tx_task`]. Unit struct — `Clone + Copy` are free.
+/// Delegates all I/O to the static [`CAN_INBOX`] / [`CAN_OUTBOX`] channels,
+/// which are serviced by [`can_rx_task`] and [`can_tx_task`] respectively.
+/// Both tasks must be spawned by the chip port's `init_hardware` before the
+/// application starts.
+///
+/// Unit struct — `Clone` and `Copy` are free.
 #[derive(Clone, Copy)]
-pub struct Esp32S3CanBus;
+pub struct EspCanBus;
 
-impl CanBus for Esp32S3CanBus {
+impl CanBus for EspCanBus {
     type Error = ();
 
     async fn send(&self, frame: CanFrame) -> Result<(), ()> {

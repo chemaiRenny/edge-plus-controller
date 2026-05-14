@@ -1,0 +1,38 @@
+[package]
+name = "ports_esp32s3"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# Shared ESP32 driver implementations (chip feature forwarded here).
+ports_esp32_common = { path = "../common", features = ["esp32s3"] }
+
+bsp = { path = "../../../bsp" }
+
+# ── ESP32-S3 HAL ──────────────────────────────────────────────────────────────
+esp-hal         = { version = "1.0.0-rc.0", features = ["esp32s3", "defmt", "unstable"] }
+esp-hal-embassy = { version = "0.9.0",      features = ["esp32s3", "defmt"] }
+esp-backtrace   = { version = "0.15.1",     features = ["esp32s3", "exception-handler", "defmt"] }
+
+# ── Embassy ───────────────────────────────────────────────────────────────────
+embassy-executor = { version = "0.7.0", features = ["task-arena-size-20480", "defmt"] }
+embassy-time     = { version = "0.4.0", default-features = false }
+
+# ── Board definitions (roam-edge-xl a4c PCB, ESP32-S3) ───────────────────────
+elevate-board-esp = { git = "https://thetc.dev/elevate/shared/esp/board.git", branch = "roam" }
+
+# ── OTA ───────────────────────────────────────────────────────────────────────
+esp-hal-ota = { version = "=0.4.4", features = ["esp32s3"] }
+
+# ── Modem / GNSS / Accel (needed by init_hardware to construct drivers) ───────
+eg915u               = { registry = "elevate-shared", version = "0.1" }
+elevate-firmware-esp = { git = "https://thetc.dev/elevate/shared/core/esp-firmware.git", branch = "roam", default-features = false, features = ["eg915u"] }
+lc760z               = { git = "https://thetc.dev/elevate/shared/core/lc760z.git" }
+lis2dh12             = { registry = "ttc-shared", version = "0.8.1", features = ["async"] }
+
+# ── Storage ───────────────────────────────────────────────────────────────────
+msgpck-rs     = { registry = "ttc-shared",     version = "0.3",   default-features = false }
+memory-layout = { registry = "elevate-shared", version = "1.1.0", features = ["defmt"] }
+heapless      = { version = "0.7.1", features = ["defmt-impl"] }
+
+defmt = "=0.3.100"

@@ -13,11 +13,12 @@
 //!
 //! ## Feature Flags
 //!
-//! | Feature        | Target                  | Use-case                              |
-//! |----------------|-------------------------|---------------------------------------|
-//! | `port-esp32s3` | ESP32-S3 (no_std)       | Production hardware (unified MCU+VCU) |
-//! | `port-stm32f105rb`   | STM32F105RB (no_std)    | VCU-only board (control, no modem)    |
-//! | `port-sim`     | Linux (std)             | Development, CI, host-based tests     |
+//! | Feature          | Target                        | Use-case                              |
+//! |------------------|-------------------------------|---------------------------------------|
+//! | `port-esp32s3`   | ESP32-S3 (no_std, Xtensa)     | Production hardware (unified MCU+VCU) |
+//! | `port-esp32c3`   | ESP32-C3 (no_std, RISC-V)     | C3 variant — stub until board crate ready |
+//! | `port-stm32f105rb` | STM32F105RB (no_std)        | VCU-only board (control, no modem)    |
+//! | `port-sim`       | Linux (std)                   | Development, CI, host-based tests     |
 //!
 //! Exactly **one** port feature must be active per build.
 
@@ -32,9 +33,9 @@ use defmt_rtt as _;
 #[cfg(feature = "port-stm32f105rb")]
 use panic_probe as _;
 
-#[cfg(feature = "port-esp32s3")]
+#[cfg(any(feature = "port-esp32s3", feature = "port-esp32c3"))]
 use esp_backtrace as _;
-#[cfg(feature = "port-esp32s3")]
+#[cfg(any(feature = "port-esp32s3", feature = "port-esp32c3"))]
 use esp_println as _;
 
 pub mod app_context;
@@ -78,12 +79,11 @@ static STATE_CHANNEL: StaticCell<
 #[cfg(feature = "port-esp32s3")]
 use esp_hal_embassy::main as embassy_main;
 
-// Entry point for the production ESP32-S3 build.
+// App descriptor required by the ESP-IDF bootloader to validate the binary.
+// #[used] forces the linker to retain ESP_APP_DESC even with LTO active.
 #[cfg(feature = "port-esp32s3")]
 esp_bootloader_esp_idf::esp_app_desc!();
 
-// #[used] forces the linker to retain ESP_APP_DESC even though nothing calls it.
-// Without this, LTO strips the symbol and espflash rejects the binary.
 #[cfg(feature = "port-esp32s3")]
 #[used]
 static _APP_DESC_ANCHOR: &esp_bootloader_esp_idf::EspAppDesc = &ESP_APP_DESC;
@@ -97,7 +97,7 @@ async fn main(spawner: embassy_executor::Spawner) {
     let telemetry_ctx = TelemetryContext::new(hw.modem, heapless::String::new());
     let control_ctx = ControlContext::new(hw.can_bus, hw.vcu_io);
 
-    let mut storage = ports_esp32s3::Esp32Storage::<ApplicationData>::new();
+    let mut storage = ports_esp32s3::EspStorage::<ApplicationData>::new();
     let mut provisioning_info = storage.read_provision_info();
 
     match &provisioning_info {
@@ -146,6 +146,38 @@ async fn main(spawner: embassy_executor::Spawner) {
     )
     .await;
 }
+
+// ─── ESP32-C3 Entry Point ─────────────────────────────────────────────────────
+
+#[cfg(feature = "port-esp32c3")]
+use esp_hal_embassy::main as embassy_main_c3;
+
+// TODO: Uncomment when the C3 board crate entry is available and init_hardware
+// is implemented in ports/esp32/esp32c3/src/lib.rs.
+//
+// #[cfg(feature = "port-esp32c3")]
+// esp_bootloader_esp_idf::esp_app_desc!();
+//
+// #[cfg(feature = "port-esp32c3")]
+// #[used]
+// static _APP_DESC_ANCHOR_C3: &esp_bootloader_esp_idf::EspAppDesc = &ESP_APP_DESC;
+//
+// #[cfg(feature = "port-esp32c3")]
+// #[embassy_main_c3]
+// async fn main(spawner: embassy_executor::Spawner) {
+//     print_banner();
+//     let hw = ports_esp32c3::init_hardware(spawner).await;
+//
+//     let telemetry_ctx = TelemetryContext::new(hw.modem, heapless::String::new());
+//     let control_ctx = ControlContext::new(hw.can_bus, hw.vcu_io);
+//
+//     let mut storage = ports_esp32c3::EspStorage::<ApplicationData>::new();
+//     let mut provisioning_info = storage.read_provision_info();
+//
+//     // ... same OTA / AppContext setup as the S3 entry point ...
+//
+//     start_business_logic(telemetry_ctx, control_ctx, app_ctx, hw.gnss, hw.accel, hw.sms).await;
+// }
 
 // ─── STM32F105RB (VCU board) Entry Point ──────────────────────────────────────
 
@@ -321,6 +353,8 @@ fn print_banner() {
     defmt::info!("┃         >>  EDGE PLUS CONTROLLER  <<         ┃");
     #[cfg(feature = "port-esp32s3")]
     defmt::info!("┃              Hardware: ESP32-S3              ┃");
+    #[cfg(feature = "port-esp32c3")]
+    defmt::info!("┃              Hardware: ESP32-C3              ┃");
     #[cfg(feature = "port-stm32f105rb")]
     defmt::info!("┃            Hardware: STM32F105RB             ┃");
     #[cfg(feature = "port-sim")]

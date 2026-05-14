@@ -1,0 +1,55 @@
+[package]
+name = "ports_esp32_common"
+version = "0.1.0"
+edition = "2024"
+
+# ── Chip feature requirement ───────────────────────────────────────────────────
+#
+# This crate MUST be compiled with exactly one chip feature active.
+# The chip-specific port crates (ports_esp32s3, ports_esp32c3) activate the
+# correct feature when they declare this crate as a dependency:
+#
+#   ports_esp32_common = { path = "../common", features = ["esp32s3"] }
+#
+# Compiling this crate in isolation (without a chip feature) will fail
+# at esp-hal's build step because no register map is selected.
+
+[dependencies]
+bsp = { path = "../../../bsp" }
+
+# ── ESP32 HAL ──────────────────────────────────────────────────────────────────
+# Chip feature is NOT set here — it is forwarded from the esp32s3 / esp32c3
+# features below. This prevents accidental dual-chip compilation.
+esp-hal         = { version = "1.0.0-rc.0", features = ["defmt", "unstable"] }
+esp-hal-embassy = { version = "0.9.0",      features = ["defmt"] }
+
+# ── Embassy async runtime ─────────────────────────────────────────────────────
+embassy-executor = { version = "0.7.0", features = ["task-arena-size-20480", "defmt"] }
+embassy-time     = { version = "0.4.0", default-features = false }
+embassy-sync     = { version = "0.7.0", features = ["defmt"] }
+
+# ── Embedded CAN frame types ──────────────────────────────────────────────────
+embedded-can = "0.4.1"
+
+# ── Storage / serialisation ───────────────────────────────────────────────────
+msgpck-rs     = { registry = "ttc-shared",      version = "0.3",   default-features = false }
+heapless      = { version = "0.7.1",            features = ["defmt-impl"] }
+memory-layout = { registry = "elevate-shared",  version = "1.1.0", features = ["defmt"] }
+
+# ── Modem driver ──────────────────────────────────────────────────────────────
+eg915u              = { registry = "elevate-shared", version = "0.1" }
+elevate-firmware-esp = { git = "https://thetc.dev/elevate/shared/core/esp-firmware.git", branch = "roam", default-features = false, features = ["eg915u"] }
+
+# ── GNSS ──────────────────────────────────────────────────────────────────────
+lc760z = { git = "https://thetc.dev/elevate/shared/core/lc760z.git" }
+
+# ── Accelerometer ─────────────────────────────────────────────────────────────
+lis2dh12 = { registry = "ttc-shared", version = "0.8.1", features = ["async"] }
+
+# defmt is pinned to match the workspace pin and eg915u's version.
+defmt = "=0.3.100"
+
+[features]
+# Activate the matching esp-hal chip support. Exactly one must be enabled per build.
+esp32s3 = ["esp-hal/esp32s3", "esp-hal-embassy/esp32s3"]
+esp32c3 = ["esp-hal/esp32c3", "esp-hal-embassy/esp32c3"]

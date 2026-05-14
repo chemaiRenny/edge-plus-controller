@@ -605,6 +605,7 @@ dependencies = [
  "memory-layout",
  "msgpck-rs",
  "panic-probe",
+ "ports_esp32c3",
  "ports_esp32s3",
  "ports_sim",
  "ports_stm32f105rb",
@@ -2034,6 +2035,41 @@ dependencies = [
 ]
 
 [[package]]
+name = "ports_esp32_common"
+version = "0.1.0"
+dependencies = [
+ "bsp",
+ "defmt 0.3.100",
+ "eg915u",
+ "elevate-firmware-esp",
+ "embassy-executor",
+ "embassy-sync 0.7.2",
+ "embassy-time",
+ "embedded-can",
+ "esp-hal",
+ "esp-hal-embassy",
+ "heapless 0.7.17",
+ "lc760z",
+ "lis2dh12",
+ "memory-layout",
+ "msgpck-rs",
+]
+
+[[package]]
+name = "ports_esp32c3"
+version = "0.1.0"
+dependencies = [
+ "bsp",
+ "defmt 0.3.100",
+ "embassy-executor",
+ "embassy-time",
+ "esp-backtrace",
+ "esp-hal",
+ "esp-hal-embassy",
+ "ports_esp32_common",
+]
+
+[[package]]
 name = "ports_esp32s3"
 version = "0.1.0"
 dependencies = [
@@ -2043,9 +2079,7 @@ dependencies = [
  "elevate-board-esp",
  "elevate-firmware-esp",
  "embassy-executor",
- "embassy-sync 0.7.2",
  "embassy-time",
- "embedded-can",
  "esp-backtrace",
  "esp-hal",
  "esp-hal-embassy",
@@ -2055,7 +2089,7 @@ dependencies = [
  "lis2dh12",
  "memory-layout",
  "msgpck-rs",
- "static_cell 2.1.1",
+ "ports_esp32_common",
 ]
 
 [[package]]
@@ -2063,6 +2097,7 @@ name = "ports_sim"
 version = "0.1.0"
 dependencies = [
  "bsp",
+ "defmt 0.3.100",
 ]
 
 [[package]]

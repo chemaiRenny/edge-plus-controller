@@ -8,4 +8,5 @@ components = ["rust-src", "clippy", "rustfmt"]
 targets = [
     "thumbv7m-none-eabi",       # STM32F105RB (VCU board)
     "thumbv7em-none-eabihf",    # STM32F4 / nRF52840 (reserved for future ports)
+    "riscv32imc-unknown-none-elf", # ESP32-C3 (RISC-V RV32IMC)
 ]
