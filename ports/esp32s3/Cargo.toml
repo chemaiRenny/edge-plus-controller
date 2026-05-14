@@ -48,6 +48,8 @@ memory-layout = { registry = "elevate-shared", version = "1.1.0", features = ["d
 # ── Serialisation (for Esp32Storage<T: MsgPack + MsgUnpack>) ─────────────────
 msgpck-rs = { registry = "ttc-shared", version = "0.3", default-features = false }
 
+heapless = { version = "0.7.1", features = ["defmt-impl"] }
+
 # ── Modem driver (Phase 4) ────────────────────────────────────────────────────
 eg915u = { registry = "elevate-shared", version = "0.1" }
 elevate-firmware-esp = { git = "https://thetc.dev/elevate/shared/core/esp-firmware.git", branch = "roam", default-features = false, features = ["eg915u"] }

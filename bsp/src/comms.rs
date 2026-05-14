@@ -131,6 +131,12 @@ pub trait CellularModem {
     /// Gracefully power down the modem and release all resources.
     fn deactivate(&mut self) -> impl Future<Output = Result<(), Self::Error>>;
 
+    /// Hard reset the modem to guarantee a cold boot.
+    fn reset(&mut self) -> impl Future<Output = Result<(), Self::Error>>;
+
+    /// Set the Access Point Name (APN) for data connections.
+    fn set_apn(&mut self, apn: &str);
+
     /// Block until the modem is registered on a network (2G/4G).
     fn wait_for_registration(&mut self) -> impl Future<Output = Result<(), Self::Error>>;
 
@@ -155,4 +161,26 @@ pub trait CellularModem {
     /// Returns `Err` on ports with no modem or when the modem clock is not
     /// synchronised.
     fn get_timestamp(&mut self) -> impl Future<Output = Result<i64, Self::Error>>;
+
+    /// Query the modem's IMEI (15-digit ASCII string).
+    ///
+    /// Returns `None` on platforms with no modem or when the query fails.
+    fn get_imei(&mut self) -> impl Future<Output = Option<heapless::String<16>>> {
+        async { None }
+    }
+
+    /// Synchronise the modem's internal clock via NTP.
+    ///
+    /// `server` is the NTP hostname (e.g. `"pool.ntp.org"`).
+    /// `timeout_secs` optionally overrides the modem's default NTP timeout.
+    ///
+    /// Implementations that do not support NTP may return `Ok(())` immediately.
+    fn sync_ntp(
+        &mut self,
+        server: &str,
+        timeout_secs: Option<u32>,
+    ) -> impl Future<Output = Result<(), Self::Error>> {
+        let _ = (server, timeout_secs);
+        async { Ok(()) }
+    }
 }

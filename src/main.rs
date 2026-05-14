@@ -92,7 +92,7 @@ async fn main(spawner: embassy_executor::Spawner) {
     let control_ctx   = ControlContext::new(hw.can_bus, hw.vcu_io);
 
     let mut storage = ports_esp32s3::Esp32Storage::<ApplicationData>::new();
-    let provisioning_info = storage.read_provision_info();
+    let mut provisioning_info = storage.read_provision_info();
 
     // Phase 7: initialise the OTA handler, determine the active firmware bank,
     // and mark the current boot as successful so the bootloader won't roll back.
@@ -251,7 +251,7 @@ fn print_banner() {
     defmt::info!(" ");
     defmt::info!("┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓");
     defmt::info!("┃                                              ┃");
-    defmt::info!("┃   ▶▶  EDGE PLUS CONTROLLER                   ┃");
+    defmt::info!("┃   ▶▶  EDGE PLUS CONTROLLER  ◀◀               ┃");
     #[cfg(feature = "port-esp32s3")]
     defmt::info!("┃       Hardware: ESP32-S3                     ┃");
     #[cfg(feature = "port-stm32f105rb")]

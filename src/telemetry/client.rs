@@ -17,8 +17,10 @@ use core::mem::size_of;
 
 use elevate_protocol::{
     unversioned::Announce,
-    v2, Crypto, DeviceId, ProtocolError,
+    v2::{self, MessageKind},
+    Crypto, DeviceId, ProtocolError,
 };
+use embassy_time::{with_timeout, Duration};
 use embedded_io_async::{Read, Write};
 use scroll::{Endian, Pread, Pwrite};
 
@@ -91,6 +93,9 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
     ///
     /// - `stream`      — Open TCP connection to the Elevate broker.
     /// - `device_id`   — Factory-provisioned device UUID.
+    /// - `imei`        — Modem IMEI (15-digit ASCII). When `Some`, sends an
+    ///                   IMEI-based announce instead of a device-UUID announce.
+    ///                   The main Elevate data server resolves the PSK by IMEI.
     /// - `nonce_bytes` — 32-byte per-session nonce (must be unique per connect;
     ///                   used as the session key in the AES-CBC scheme).
     /// - `crypto`      — Initialised `AesCrypto` constructed from the device
@@ -98,19 +103,30 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
     pub async fn connect_stream(
         mut stream: T,
         device_id: DeviceId,
+        imei: Option<&str>,
         nonce_bytes: [u8; 32],
         crypto: C,
     ) -> Result<Self, ClientError> {
-        // Step 1: send Announce (unencrypted)
-        let announce = v2::Message::from_payload(v2::Payload::Announce(Announce {
-            protocol_version: v2::PROTOCOL_VERSION,
-            device_id,
-            nonce: nonce_bytes,
-        }));
-
+        // Step 1: send Announce (unencrypted).
+        // When an IMEI is available use the IMEI-based announce format, which
+        // matches how roam-edge-xl connects to the main data server.  The server
+        // uses the IMEI to look up the shared PSK rather than the device UUID.
         let mut write_buf = [0u8; WRITE_BUFFER_LEN];
         let size_len = size_of::<u32>();
-        let body_len = write_buf[size_len..].pwrite_with(&announce, 0, ENDIAN)?;
+        let body_len = if let Some(imei) = imei {
+            let mut n = write_buf[size_len..].pwrite_with(MessageKind::Announce as u8, 0, ENDIAN)?;
+            n += write_buf[size_len + n..].pwrite_with(v2::PROTOCOL_VERSION, 0, ENDIAN)?;
+            n += write_buf[size_len + n..].pwrite_with(imei.as_bytes(), 0, ())?;
+            n += write_buf[size_len + n..].pwrite_with(&nonce_bytes[..], 0, ())?;
+            n
+        } else {
+            let announce = v2::Message::from_payload(v2::Payload::Announce(Announce {
+                protocol_version: v2::PROTOCOL_VERSION,
+                device_id,
+                nonce: nonce_bytes,
+            }));
+            write_buf[size_len..].pwrite_with(&announce, 0, ENDIAN)?
+        };
         write_buf.pwrite_with::<u32>(body_len as u32, 0, ENDIAN)?;
         stream
             .write_all(&write_buf[..size_len + body_len])
@@ -125,9 +141,13 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
             crypto,
         };
 
-        // Step 2: receive ChallengeRequest (encrypted by server)
+        // Step 2: receive ChallengeRequest (encrypted by server).
+        // 20-second timeout matches roam-edge-xl; without it a silent server
+        // rejection hangs the publish loop forever.
         let challenge: [u8; 64] = {
-            let message = client.receive().await?;
+            let message = with_timeout(Duration::from_secs(20), client.receive())
+                .await
+                .map_err(|_timeout| ClientError::Handshake)??;
             match message.payload() {
                 v2::Payload::ChallengeRequest(cr) => cr.challenge,
                 _ => return Err(ClientError::Handshake),

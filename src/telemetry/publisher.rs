@@ -205,12 +205,32 @@ impl<M: CellularModem> Publisher<M> {
     /// sequence. The items marked `// TODO` will be filled in as the modem
     /// driver and ElevateClient TCP stack are ported to the ESP32-S3.
     pub async fn publish(&mut self, _operating_mode: OperatingMode) -> Result<(), ClientError> {
+        let mut apn_str = memory_layout::apn::Operator::Safaricom.default_apn();
+        if let Some(p_info) = &self.provisioning_info {
+            if let memory_layout::apn::Apn::Operator(operator) = &p_info.apn {
+                apn_str = operator.default_apn();
+            }
+        }
+        defmt::info!("Publisher: setting APN: {}", apn_str);
+
+        self.telemetry_ctx.modem.set_apn(apn_str);
+
         defmt::info!("Publisher: activating modem...");
 
-        // Step 1: Bring the modem up and wait for the network.
+        // Step 1: Activate, sync NTP, then confirm registration.
+        // Order mirrors roam-edge-xl: activate → sync_ntp → wait_for_registration.
+        // sync_ntp internally drives the modem toward network registration; calling
+        // wait_for_registration first races against it and causes NTP timeouts.
         self.telemetry_ctx
             .modem
             .activate()
+            .await
+            .map_err(|_| ClientError::UnexpectedEof)?;
+
+        defmt::info!("Publisher: syncing NTP...");
+        self.telemetry_ctx
+            .modem
+            .sync_ntp("pool.ntp.org", None)
             .await
             .map_err(|_| ClientError::UnexpectedEof)?;
 
@@ -221,6 +241,14 @@ impl<M: CellularModem> Publisher<M> {
             .map_err(|_| ClientError::UnexpectedEof)?;
 
         defmt::info!("Publisher: registered on network");
+
+        // Query IMEI for the announce format the main server expects.
+        let imei = self.telemetry_ctx.modem.get_imei().await;
+        if imei.is_some() {
+            defmt::info!("Publisher: IMEI retrieved");
+        } else {
+            defmt::warn!("Publisher: IMEI unavailable, falling back to device-id announce");
+        }
 
         // Step 2: Read the most recent vehicle state snapshot.
         let state = self
@@ -243,13 +271,23 @@ impl<M: CellularModem> Publisher<M> {
         // conflict on `self.provisioning_info`.
         let cloud_info = self.provisioning_info.as_ref().map(|p| {
             let device_id = p.device_id;
-            let mut psk_bytes = [0u8; 32];
-            psk_bytes.copy_from_slice(&**p.psk);
             let url: heapless::String<35> = p.url.clone();
-            (device_id, psk_bytes, url)
+            (device_id, url)
         });
 
-        if let Some((device_id, psk_bytes, url)) = cloud_info {
+        // The main Elevate broker listens on port 8923 (8888 is OTA-server only).
+        const ELEVATE_PORT: u16 = 8923;
+
+        if let Some((device_id, url)) = cloud_info {
+            // The main data server uses a fixed shared PSK, not the per-device
+            // provisioned PSK (which is reserved for the OTA server).
+            // This matches roam-edge-xl's gen_crypto(ota_server: false) path.
+            let psk_bytes: [u8; 32] = [
+                164u8, 247, 221, 174, 204, 176, 113, 129, 201, 151, 162, 128,
+                104, 227,  90, 109, 116,  59, 144,  41, 182,  86, 153,   5,
+                  2,  82, 254, 149, 149, 183,   6, 168,
+            ];
+            defmt::info!("Publisher: dialing TCP to {}:{}", url.as_str(), ELEVATE_PORT);
             let timestamp = self.telemetry_ctx.modem.get_timestamp().await.ok();
 
             // Nonce derived from uptime (Phase 6 pragmatism; RNG deferred to Phase 7).
@@ -265,17 +303,33 @@ impl<M: CellularModem> Publisher<M> {
             let crypto = AesCrypto::new(&psk, nonce, seed)
                 .map_err(|_| ClientError::UnexpectedEof)?;
 
-            let stream = self
+            let stream = match self
                 .telemetry_ctx
                 .modem
-                .connect_tcp(url.as_str(), 8888)
+                .connect_tcp(url.as_str(), ELEVATE_PORT)
                 .await
-                .map_err(|_| ClientError::UnexpectedEof)?;
+            {
+                Ok(s) => {
+                    defmt::info!("Publisher: TCP socket opened OK");
+                    s
+                }
+                Err(_) => {
+                    defmt::error!("Publisher: TCP connect to {}:{} FAILED", url.as_str(), ELEVATE_PORT);
+                    return Err(ClientError::UnexpectedEof);
+                }
+            };
 
-            let mut client =
-                ElevateClient::connect_stream(stream, device_id, nonce_bytes, crypto)
-                    .await
-                    .map_err(|_| ClientError::UnexpectedEof)?;
+            let imei_ref = imei.as_deref();
+            let mut client = match ElevateClient::connect_stream(stream, device_id, imei_ref, nonce_bytes, crypto).await {
+                Ok(c) => {
+                    defmt::info!("Publisher: Elevate handshake OK");
+                    c
+                }
+                Err(e) => {
+                    defmt::error!("Publisher: Elevate handshake FAILED: {:?}", e);
+                    return Err(ClientError::UnexpectedEof);
+                }
+            };
 
             defmt::info!("Publisher: cloud session established, publishing...");
 

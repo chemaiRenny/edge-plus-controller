@@ -264,6 +264,12 @@ impl CellularModem for Stm32F105Modem {
         Ok(())
     }
 
+    async fn reset(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn set_apn(&mut self, _apn: &str) {}
+
     async fn wait_for_registration(&mut self) -> Result<(), Self::Error> {
         Err(())
     }

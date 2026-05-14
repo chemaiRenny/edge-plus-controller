@@ -27,7 +27,7 @@ use bsp::io::VcuIo;
 use bsp::motion::{AccelEvent, Accelerometer, HarshEvent, HarshEventKind};
 use bsp::storage::AppStorage;
 
-use eg915u::modem::{Modem, SmsStream as Eg915uSmsStream};
+use eg915u::modem::{Modem, SmsStream as Eg915uSmsStream, NetworkModeConfig, RadioAccessTechnology, RegistrationConfig};
 use elevate_board_esp::boards::a4c::{Board, ImmobilizePin};
 use elevate_firmware_esp::modem::{ModemPins, UarteComponents};
 use elevate_firmware_esp::storage::ApplicationStorage;
@@ -134,6 +134,15 @@ impl CellularModem for Esp32S3Modem {
         Ok(())
     }
 
+    async fn reset(&mut self) -> Result<(), ()> {
+        self.inner.reset().await;
+        Ok(())
+    }
+
+    fn set_apn(&mut self, apn: &str) {
+        self.inner.set_apn(apn.into());
+    }
+
     async fn wait_for_registration(&mut self) -> Result<(), ()> {
         self.inner.wait_for_registration().await.map_err(|_| ())
     }
@@ -156,6 +165,14 @@ impl CellularModem for Esp32S3Modem {
     async fn get_timestamp(&mut self) -> Result<i64, ()> {
         // TODO: implement via AT+CCLK
         Err(())
+    }
+
+    async fn get_imei(&mut self) -> Option<heapless::String<16>> {
+        self.inner.query_imei().await.ok()
+    }
+
+    async fn sync_ntp(&mut self, server: &str, _timeout_secs: Option<u32>) -> Result<(), ()> {
+        self.inner.sync_ntp(server.into(), None).await.map_err(|_| ())
     }
 }
 
@@ -507,6 +524,18 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32S3Hardware {
     // external lock. The SmsSignal is not used — SMS availability is tracked
     // by the sms_indices channel buffer inside the stream itself.
     let (sms_stream, _sms_signal) = modem_inner.get_sms_stream().await;
+
+    // Initialize the modem's network configuration for LTE.
+    // Without this, the modem will not search for a network and activate() will time out.
+    let registration_config = RegistrationConfig {
+        network_mode: NetworkModeConfig::Automatic {
+            priority: RadioAccessTechnology::LTE,
+            timeout: embassy_time::Duration::from_secs(8 * 60),
+        },
+    };
+    if let Err(e) = modem_inner.init(registration_config).await {
+        defmt::error!("Modem init failed: {:?}", defmt::Debug2Format(&e));
+    }
 
     // GNSS: LC760z on UART1, powered via GPIO46 (gnss_en, active-high).
     let uart1 = esp_hal::uart::Uart::new(board.UART1, Default::default())

@@ -2050,6 +2050,7 @@ dependencies = [
  "esp-hal",
  "esp-hal-embassy",
  "esp-hal-ota",
+ "heapless 0.7.17",
  "lc760z",
  "lis2dh12",
  "memory-layout",

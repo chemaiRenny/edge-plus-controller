@@ -54,6 +54,11 @@ esp-bootloader-esp-idf = { version = "0.1.0", optional = true }
 lto = "fat"
 opt-level = "s"
 codegen-units = 1
+debug = 2
+incremental = false
+
+[profile.dev]
+opt-level = 's' # important. esp-storage claims opt-level must be 2 or 3.
 
 [features]
 # Port features activate the correct port crate and any embassy features needed.
