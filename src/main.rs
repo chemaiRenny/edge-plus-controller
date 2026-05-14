@@ -228,9 +228,14 @@ pub async fn start_business_logic<M, C, I, S, G, A, H>(
         );
         loop {
             let mode = scheduler.wait_for_next_cycle().await;
-            if let Err(_e) = publisher.publish(mode).await {
-                defmt::error!("Publisher: cycle failed, retrying in 5 s...");
-                embassy_time::Timer::after(embassy_time::Duration::from_secs(5)).await;
+            loop {
+                match publisher.publish(mode).await {
+                    Ok(()) => break,
+                    Err(_e) => {
+                        defmt::error!("Publisher: cycle failed, retrying in 5 s...");
+                        embassy_time::Timer::after(embassy_time::Duration::from_secs(5)).await;
+                    }
+                }
             }
         }
     };
