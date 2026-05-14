@@ -573,8 +573,7 @@ impl<M: CellularModem> Publisher<M> {
         let nonce = Nonce::from(&nonce_bytes);
         let seed = Iv::from(&seed_bytes);
         let psk = Psk::from(psk_bytes);
-        let crypto =
-            AesCrypto::new(&psk, nonce, seed).map_err(|_| ClientError::UnexpectedEof)?;
+        let crypto = AesCrypto::new(&psk, nonce, seed).map_err(|_| ClientError::UnexpectedEof)?;
 
         defmt::info!("Publisher: dialing OTA server {}:{}", host, port);
         let stream = self
