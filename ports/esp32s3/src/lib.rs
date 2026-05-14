@@ -576,24 +576,48 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32S3Hardware {
         .with_scl(board.i2c_pins.scl)
         .into_async();
 
+    // Small delay so the LIS2DH12 has time to complete its power-on sequence
+    // before the first I2C transaction. The datasheet specifies a 5 ms boot
+    // time; 20 ms gives margin for slow power rails.
+    embassy_time::Timer::after_millis(20).await;
+
     let accel_inner = match Lis2dh12Driver::new(i2c, SlaveAddr::Alternative(true)).await {
         Ok(mut accel) => {
-            let _ = accel.set_mode(Mode::Normal).await;
-            let _ = accel.set_odr(Odr::Hz100).await;
-            let _ = accel.enable_axis((true, true, true)).await;
-            let _ = accel.enable_lir_int1(true).await;
-            let _ = accel.enable_i1_ia1(true).await;
+            defmt::info!("LIS2DH12: detected OK, configuring...");
+            macro_rules! accel_cfg {
+                ($expr:expr, $name:literal) => {
+                    if $expr.await.is_err() {
+                        defmt::error!("LIS2DH12: config step '{}' failed", $name);
+                    }
+                };
+            }
+            accel_cfg!(accel.set_mode(Mode::Normal), "set_mode");
+            accel_cfg!(accel.set_odr(Odr::Hz100), "set_odr");
+            accel_cfg!(accel.enable_axis((true, true, true)), "enable_axis");
+            accel_cfg!(accel.enable_lir_int1(true), "enable_lir_int1");
+            accel_cfg!(accel.enable_i1_ia1(true), "enable_i1_ia1");
             {
                 let mut int1 = accel.int1();
-                let _ = int1.set_mode(Aoi6d::Or).await;
-                let _ = int1.enable_high((true, true, true)).await;
-                let _ = int1.set_ths(0x10).await; // ~250 mg threshold
-                let _ = int1.set_duration(0x00).await;
+                accel_cfg!(int1.set_mode(Aoi6d::Or), "int1.set_mode");
+                accel_cfg!(int1.enable_high((true, true, true)), "int1.enable_high");
+                accel_cfg!(int1.set_ths(0x10), "int1.set_ths");
+                accel_cfg!(int1.set_duration(0x00), "int1.set_duration");
             }
+            defmt::info!("LIS2DH12: ready");
             Some(accel)
         }
         Err(_) => {
-            defmt::warn!("LIS2DH12 init failed, accelerometer disabled");
+            // Common causes of init failure:
+            //   1. Power-on timing — sensor not ready; the 20 ms delay above
+            //      usually fixes this. If it persists, check the 3.3 V rail.
+            //   2. Wrong I2C address — SA0 pin HIGH → 0x19 (Alternative(true)).
+            //      If SA0 is wired LOW the address is 0x18 (Alternative(false)).
+            //   3. I2C bus contention — another device holding SDA/SCL low;
+            //      check for stuck transactions with a logic analyser.
+            defmt::error!(
+                "LIS2DH12: init failed — accelerometer disabled. \
+                Check: 3.3V rail, SA0 pin (HIGH=0x19/LOW=0x18), I2C bus lines."
+            );
             None
         }
     };
