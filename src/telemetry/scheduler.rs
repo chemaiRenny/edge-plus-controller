@@ -35,6 +35,9 @@ pub struct Scheduler {
     hf_timeout: Duration,
     /// Full LF publish interval (also used for LowVoltage).
     lf_interval: Duration,
+    /// When HF mode was last entered. Used to prevent an immediate LF transition
+    /// on boot when no accelerometer interrupt has fired yet.
+    hf_entered_at: Instant,
 }
 
 impl Scheduler {
@@ -44,6 +47,7 @@ impl Scheduler {
             hf_interval: Duration::from_secs(config.high_frequency_vitals_update_rate as u64),
             hf_timeout: Duration::from_secs(config.high_frequency_trigger_timeout as u64),
             lf_interval: Duration::from_secs(config.low_frequency_report_interval as u64),
+            hf_entered_at: Instant::now(),
         }
     }
 
@@ -52,6 +56,7 @@ impl Scheduler {
         if !matches!(self.mode, OperatingMode::HF) {
             defmt::info!("Scheduler: → HF");
             self.mode = OperatingMode::HF;
+            self.hf_entered_at = Instant::now();
         }
     }
 
@@ -110,6 +115,13 @@ impl Scheduler {
 
     async fn has_recent_motion(&self) -> bool {
         let now = Instant::now();
+        // Treat entering HF as implicit motion: don't allow an LF transition
+        // until hf_timeout has elapsed since we entered HF. Without this,
+        // a cold boot with no accelerometer interrupt drops to LF after the
+        // very first hf_interval regardless of hf_timeout.
+        if now.duration_since(self.hf_entered_at) < self.hf_timeout {
+            return true;
+        }
         match *LAST_ACCELEROMETER_INTERRUPT.lock().await {
             Some(t) => now.duration_since(t) <= self.hf_timeout,
             None => false,
