@@ -35,8 +35,13 @@ const READ_BUFFER_LEN: usize = 1024 * 4;
 /// Must be >= largest message body + 16 bytes AES padding + 4-byte length.
 const WRITE_BUFFER_LEN: usize = 512;
 
-/// Timeout for any single write or read operation.
-const IO_TIMEOUT: Duration = Duration::from_secs(20);
+/// Timeout for a single write operation. Writes to the modem complete in
+/// milliseconds on a healthy connection; 5s gives margin without a long stall.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Timeout for a single read operation. Server responses can take longer
+/// (challenge arrives after server processes announce), so allow more headroom.
+const READ_TIMEOUT: Duration = Duration::from_secs(20);
 
 // ─── Error ────────────────────────────────────────────────────────────────────
 
@@ -131,7 +136,7 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
             write_buf[size_len..].pwrite_with(&announce, 0, ENDIAN)?
         };
         write_buf.pwrite_with::<u32>(body_len as u32, 0, ENDIAN)?;
-        with_timeout(IO_TIMEOUT, stream.write_all(&write_buf[..size_len + body_len]))
+        with_timeout(WRITE_TIMEOUT, stream.write_all(&write_buf[..size_len + body_len]))
             .await
             .map_err(|_timeout| ClientError::Io)?
             .map_err(|_| ClientError::Io)?;
@@ -148,7 +153,7 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
         // 20-second timeout matches roam-edge-xl; without it a silent server
         // rejection hangs the publish loop forever.
         let challenge: [u8; 64] = {
-            let message = with_timeout(Duration::from_secs(20), client.receive())
+            let message = with_timeout(READ_TIMEOUT, client.receive())
                 .await
                 .map_err(|_timeout| ClientError::Handshake)??;
             match message.payload() {
@@ -182,7 +187,7 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
             .len();
         write_buf.pwrite_with::<u32>(body_len as u32, 0, ENDIAN)?;
         with_timeout(
-            IO_TIMEOUT,
+            WRITE_TIMEOUT,
             self.connection.write_all(&write_buf[..size_len + body_len]),
         )
         .await
@@ -194,7 +199,7 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
     /// Read and decrypt the next inbound message.
     pub async fn receive(&mut self) -> Result<v2::Message<'_>, ClientError> {
         let mut len_buf = [0u8; 4];
-        with_timeout(IO_TIMEOUT, self.connection.read_exact(&mut len_buf))
+        with_timeout(READ_TIMEOUT, self.connection.read_exact(&mut len_buf))
             .await
             .map_err(|_timeout| ClientError::Io)??;
         let length = u32::from_be_bytes(len_buf) as usize;
@@ -204,7 +209,7 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
         }
 
         with_timeout(
-            IO_TIMEOUT,
+            READ_TIMEOUT,
             self.connection.read_exact(&mut self.read_buffer[..length]),
         )
         .await
