@@ -42,7 +42,7 @@ pub struct AppContext<S: AppStorage<ApplicationData>> {
     /// held for the publisher to drive OTA chunk writes during a cloud session.
     ///
     /// Only present on the ESP32-S3 build where `esp_hal_ota` is available.
-    #[cfg(feature = "port-esp32s3")]
+    #[cfg(any(feature = "port-esp32s3", feature = "port-esp32c3"))]
     pub ota: Option<elevate_firmware_esp::ota::OtaHandler>,
 
     /// Dedicated storage instance for OTA state persistence.
@@ -52,7 +52,7 @@ pub struct AppContext<S: AppStorage<ApplicationData>> {
     /// simultaneously used for app-data reads/writes.
     ///
     /// Both instances share the same underlying SPI flash hardware.
-    #[cfg(feature = "port-esp32s3")]
+    #[cfg(any(feature = "port-esp32s3", feature = "port-esp32c3"))]
     pub ota_storage: Option<elevate_firmware_esp::storage::ApplicationStorage<ApplicationData>>,
 }
 
@@ -73,9 +73,9 @@ impl<S: AppStorage<ApplicationData>> AppContext<S> {
             storage,
             active_bank,
             provisioning_info,
-            #[cfg(feature = "port-esp32s3")]
+            #[cfg(any(feature = "port-esp32s3", feature = "port-esp32c3"))]
             ota: None,
-            #[cfg(feature = "port-esp32s3")]
+            #[cfg(any(feature = "port-esp32s3", feature = "port-esp32c3"))]
             ota_storage: None,
         }
     }
@@ -84,7 +84,7 @@ impl<S: AppStorage<ApplicationData>> AppContext<S> {
     ///
     /// Call this after `OtaHandler::new().await` succeeds, immediately before
     /// passing `AppContext` to `start_business_logic`.
-    #[cfg(feature = "port-esp32s3")]
+    #[cfg(any(feature = "port-esp32s3", feature = "port-esp32c3"))]
     pub fn with_ota(
         mut self,
         ota: elevate_firmware_esp::ota::OtaHandler,

@@ -89,9 +89,8 @@ port-esp32c3 = [
     "dep:esp-hal-embassy", "esp-hal-embassy/esp32c3",
     "dep:esp-backtrace",   "esp-backtrace/esp32c3",
     "dep:esp-println",     "esp-println/esp32c3",
-    # elevate-firmware-esp and esp-bootloader-esp-idf intentionally omitted:
-    # elevate-firmware-esp currently hardcodes esp-hal/esp32s3 and cannot be
-    # used for C3. Add them here once that crate gains C3 support.
+    "dep:elevate-firmware-esp",
+    "dep:esp-bootloader-esp-idf",
 ]
 # STM32F105RB (VCU-only board, no modem)
 port-stm32f105rb = ["dep:ports_stm32f105rb", "dep:cortex-m-rt", "dep:panic-probe", "dep:defmt-rtt", "embassy-executor/arch-cortex-m", "embassy-executor/executor-thread"]
@@ -108,3 +107,8 @@ lc760z = { path = "../lc760z" }
 [patch."https://thetc.dev/elevate/shared/core/esp-firmware.git"]
 # local patch while PR is open: removes hardcoded esp32s3 from deps
 elevate-firmware-esp = { path = "../esp-firmware" }
+
+[patch.elevate-shared]
+# portable-atomic fix: use portable_atomic::AtomicBool so fetch_or/fetch_and
+# work on RISC-V targets (ESP32-C3) which lack native atomic instructions.
+eg915u = { path = "../eg915u" }

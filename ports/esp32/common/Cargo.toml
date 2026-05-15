@@ -70,4 +70,6 @@ esp32c3 = [
     "esp-hal/esp32c3",
     "esp-hal-embassy/esp32c3",
     "dep:lc760z",               "lc760z/esp32c3",
+    "dep:elevate-firmware-esp", "elevate-firmware-esp/esp32c3",
+    "dep:eg915u",
 ]

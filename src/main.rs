@@ -153,20 +153,57 @@ async fn main(spawner: embassy_executor::Spawner) {
 use esp_hal_embassy::main as embassy_main_c3;
 
 #[cfg(feature = "port-esp32c3")]
+esp_bootloader_esp_idf::esp_app_desc!();
+
+#[cfg(feature = "port-esp32c3")]
+#[used]
+static _APP_DESC_ANCHOR_C3: &esp_bootloader_esp_idf::EspAppDesc = &ESP_APP_DESC;
+
+#[cfg(feature = "port-esp32c3")]
 #[embassy_main_c3]
 async fn main(spawner: embassy_executor::Spawner) {
     print_banner();
     let hw = ports_esp32c3::init_hardware(spawner).await;
 
-    let telemetry_ctx = TelemetryContext::new(ports_esp32c3::Esp32C3Modem, heapless::String::new());
+    let telemetry_ctx = TelemetryContext::new(hw.modem, heapless::String::new());
     let control_ctx = ControlContext::new(hw.can_bus, hw.vcu_io);
 
-    let storage = ports_esp32c3::Esp32C3Storage::<ApplicationData>::default();
-    let app_ctx = AppContext::new(
-        storage,
-        elevate_characteristics::core::ApplicationBank::Bank0,
-        None,
-    );
+    let mut storage = ports_esp32c3::EspStorage::<ApplicationData>::new();
+    let provisioning_info = storage.read_provision_info();
+
+    match &provisioning_info {
+        Some(p) => defmt::info!(
+            "Provisioning: device_id={} url={}",
+            p.device_id,
+            p.url.as_str()
+        ),
+        None => defmt::warn!("Provisioning: no provisioning info found"),
+    }
+
+    let mut ota = elevate_firmware_esp::ota::OtaHandler::new()
+        .await
+        .expect("OTA handler init failed");
+
+    let active_bank = match ota.current_bank() {
+        elevate_firmware_esp::ota::Bank::Bank0 => {
+            elevate_characteristics::core::ApplicationBank::Bank0
+        }
+        elevate_firmware_esp::ota::Bank::Bank1 => {
+            elevate_characteristics::core::ApplicationBank::Bank1
+        }
+        elevate_firmware_esp::ota::Bank::Unknown => {
+            defmt::warn!("OTA: unknown boot bank — assuming Bank0");
+            elevate_characteristics::core::ApplicationBank::Bank0
+        }
+    };
+
+    ota.mark_boot_successful()
+        .expect("OTA: failed to mark boot successful");
+
+    let ota_storage = elevate_firmware_esp::storage::ApplicationStorage::<ApplicationData>::new();
+
+    let app_ctx =
+        AppContext::new(storage, active_bank, provisioning_info).with_ota(ota, ota_storage);
 
     start_business_logic(
         telemetry_ctx,
@@ -174,7 +211,7 @@ async fn main(spawner: embassy_executor::Spawner) {
         app_ctx,
         hw.gnss,
         hw.accel,
-        ports_esp32c3::NullSmsStream,
+        hw.sms,
     )
     .await;
 }

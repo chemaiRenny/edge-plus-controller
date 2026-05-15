@@ -58,13 +58,8 @@
 
 pub mod accel;
 pub mod can;
-// gnss (lc760z) is now chip-agnostic — compiled for all ESP32 variants.
-// modem (eg915u + elevate-firmware-esp) and storage (elevate-firmware-esp)
-// are still S3-only until elevate-firmware-esp gains C3 support.
 pub mod gnss;
-#[cfg(feature = "esp32s3")]
 pub mod modem;
-#[cfg(feature = "esp32s3")]
 pub mod storage;
 pub mod vcu_io;
 pub mod watchdog;
@@ -72,9 +67,7 @@ pub mod watchdog;
 pub use accel::EspAccel;
 pub use can::EspCanBus;
 pub use gnss::EspGnss;
-#[cfg(feature = "esp32s3")]
 pub use modem::{EspModem, EspSmsStream};
-#[cfg(feature = "esp32s3")]
 pub use storage::EspStorage;
 pub use vcu_io::{EspVcuIo, ImmobilizeControl};
 pub use watchdog::watchdog_task;
@@ -96,11 +89,7 @@ pub use watchdog::watchdog_task;
 /// pub type Esp32S3Hardware = EspHardware<elevate_board_esp::boards::a4c::ImmobilizePin>;
 /// ```
 pub struct EspHardware<P: ImmobilizeControl> {
-    // modem and sms are still S3-only (elevate-firmware-esp hardcodes esp32s3).
-    // Remove cfg when elevate-firmware-esp gains C3 support.
-    #[cfg(feature = "esp32s3")]
     pub modem:   EspModem,
-    #[cfg(feature = "esp32s3")]
     pub sms:     EspSmsStream,
     pub can_bus: EspCanBus,
     pub vcu_io:  EspVcuIo<P>,

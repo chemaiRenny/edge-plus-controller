@@ -39,9 +39,11 @@ embassy-time     = { version = "0.4.0", default-features = false }
 # elevate-board-esp = { git = "https://thetc.dev/elevate/shared/esp/board.git", branch = "roam" }
 
 # ── GNSS + Accelerometer (used directly in init_hardware) ────────────────────
-# eg915u and elevate-firmware-esp (modem/storage) are intentionally excluded:
-# they still need C3 support. Add them here once ready (see src/lib.rs checklist).
 lc760z   = { git = "https://thetc.dev/elevate/shared/core/lc760z.git" }
 lis2dh12 = { registry = "ttc-shared", version = "0.8.1", features = ["async"] }
+
+# ── Modem + Storage (C3 now supported via portable-atomic and chip-agnostic features) ──
+eg915u               = { registry = "elevate-shared", version = "0.1" }
+elevate-firmware-esp = { git = "https://thetc.dev/elevate/shared/core/esp-firmware.git", branch = "roam", default-features = false, features = ["eg915u", "esp32c3"] }
 
 defmt = "=0.3.100"

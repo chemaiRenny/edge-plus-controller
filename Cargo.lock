@@ -634,8 +634,6 @@ dependencies = [
 [[package]]
 name = "eg915u"
 version = "0.1.4"
-source = "registry+ssh://thetc.dev:2222/elevate/shared/registry"
-checksum = "d5f7f0ad02fd783372bf3657497d5a7a6fdf81983b569c23d1262f761d0acc15"
 dependencies = [
  "defmt 0.3.100",
  "embassy-executor",
@@ -645,6 +643,7 @@ dependencies = [
  "embedded-io-async",
  "futures",
  "heapless 0.7.17",
+ "portable-atomic",
 ]
 
 [[package]]
@@ -726,6 +725,7 @@ dependencies = [
  "memory-layout",
  "micromath",
  "msgpck-rs",
+ "portable-atomic",
  "postcard",
  "scroll",
  "serde",
@@ -1318,6 +1318,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "58d11f06286b25a5d9a162f15291f8b11a97d2feb6031b9e8c326f2ff62580b0"
 dependencies = [
  "embedded-storage",
+ "esp32c3",
  "esp32s3",
 ]
 
@@ -2056,6 +2057,8 @@ version = "0.1.0"
 dependencies = [
  "bsp",
  "defmt 0.3.100",
+ "eg915u",
+ "elevate-firmware-esp",
  "embassy-executor",
  "embassy-time",
  "esp-backtrace",

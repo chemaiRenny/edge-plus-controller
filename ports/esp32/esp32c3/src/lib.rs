@@ -3,48 +3,44 @@
 //! Thin chip-specific crate that wires the shared ESP32 drivers in
 //! `ports_esp32_common` to the **roam-edge C3** PCB.
 //!
-//! ## Current Status
-//!
-//! CAN bus, VCU IO, and accelerometer (LIS2DH12) are fully wired and compile
-//! today. Three subsystems are **pending** because their upstream crates
-//! currently hardcode `esp-hal/esp32s3`:
-//!
-//! | Subsystem | Blocked by            | Tracking crate                |
-//! |-----------|-----------------------|-------------------------------|
-//! | Modem     | `elevate-firmware-esp`| `eg915u` transport layer      |
-//! | GNSS      | `lc760z`              | `lc760z` (hardcodes S3)       |
-//! | Storage   | `elevate-firmware-esp`| `ApplicationStorage`          |
-//!
-//! When those crates gain C3 support:
-//! 1. Add `"dep:lc760z"`, `"dep:elevate-firmware-esp"`, `"dep:eg915u"` to the
-//!    `esp32c3` feature in `ports_esp32_common/Cargo.toml`.
-//! 2. Remove the `#[cfg(feature = "esp32s3")]` guards in `ports_esp32_common`.
-//! 3. Uncomment the modem/GNSS sections in `init_hardware` below.
-//! 4. Mirror the full S3 init in `ports/esp32/esp32s3/src/lib.rs`.
-//!
 //! ## Pin Assignments (PLACEHOLDER — update when C3 schematic is confirmed)
 //!
 //! All GPIO numbers are placeholders. GPIO 18/19 are USB D−/D+ on ESP32-C3.
 //!
 //! | Resource         | GPIO (placeholder) | Purpose                        |
 //! |------------------|--------------------|--------------------------------|
-//! | TIMG0            | TIMG0.timer0       | Embassy time driver + MWDT0   |
-//! | TWAI0            | TWAI0              | CAN bus @ 500 kbit/s          |
-//! | GPIO 4           | TWAI TX            | CAN TX                        |
-//! | GPIO 5           | TWAI RX            | CAN RX                        |
-//! | I2C0             | I2C0               | LIS2DH12 accelerometer        |
-//! | GPIO 2/3         | I2C0 SCL/SDA       | Accelerometer I2C             |
-//! | GPIO 1           | Input              | LIS2DH12 INT1 interrupt       |
-//! | GPIO 0           | Input              | Ignition ACC sense            |
-//! | GPIO 21          | Output             | Immobilizer relay (active-low)|
+//! | TIMG0            | TIMG0.timer0       | Embassy time driver + MWDT0    |
+//! | TWAI0            | TWAI0              | CAN bus @ 500 kbit/s           |
+//! | GPIO 4           | TWAI TX            | CAN TX                         |
+//! | GPIO 5           | TWAI RX            | CAN RX                         |
+//! | UART0            | UART0              | EG915U modem (AT commands)     |
+//! | GPIO 6           | UART0 RXD          | Modem TX → C3 RX               |
+//! | GPIO 7           | UART0 TXD          | C3 TX → Modem RX               |
+//! | GPIO 8           | UART0 CTS          | Modem RTS → C3 CTS             |
+//! | GPIO 9           | UART0 RTS          | C3 RTS → Modem CTS             |
+//! | GPIO 10          | Output             | Modem POWER_KEY                |
+//! | GPIO 11          | Output             | Modem DTR                      |
+//! | GPIO 12          | Output             | Modem RESET                    |
+//! | GPIO 13          | Input              | Modem STATUS                   |
+//! | GPIO 14          | Input              | Modem RI                       |
+//! | UART1            | UART1              | LC760Z GNSS                    |
+//! | GPIO 15          | UART1 RXD          | GNSS TX → C3 RX                |
+//! | GPIO 16          | UART1 TXD          | C3 TX → GNSS RX                |
+//! | GPIO 17          | Output             | GNSS EN (active-high)          |
+//! | I2C0             | I2C0               | LIS2DH12 accelerometer         |
+//! | GPIO 2           | I2C0 SCL           | Accelerometer SCL              |
+//! | GPIO 3           | I2C0 SDA           | Accelerometer SDA              |
+//! | GPIO 1           | Input              | LIS2DH12 INT1 interrupt        |
+//! | GPIO 0           | Input              | Ignition ACC sense             |
+//! | GPIO 21          | Output             | Immobilizer relay (active-low) |
 
 #![no_std]
 #![feature(impl_trait_in_assoc_type)]
 
-use bsp::comms::{CellularModem, NullTcpStream, SimStatus};
-use bsp::storage::AppStorage;
+use eg915u::modem::{NetworkModeConfig, RadioAccessTechnology, RegistrationConfig};
+use elevate_firmware_esp::modem::{ModemPins, UarteComponents};
 use embassy_executor::Spawner;
-use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig};
+use esp_hal::gpio::{Input, InputConfig, Level, Output, OutputConfig, Pin};
 use esp_hal::peripherals::TIMG0;
 use esp_hal::rtc_cntl::SocResetReason;
 use esp_hal::time::Duration;
@@ -58,8 +54,7 @@ use ports_esp32_common::{EspHardware, watchdog_task};
 
 // ─── Re-exports for consumers ─────────────────────────────────────────────────
 
-pub use bsp::comms::NullSmsStream;
-pub use ports_esp32_common::{EspAccel, EspCanBus, EspGnss, EspVcuIo};
+pub use ports_esp32_common::{EspAccel, EspCanBus, EspGnss, EspModem, EspSmsStream, EspStorage, EspVcuIo};
 pub use ports_esp32_common::watchdog::WATCHDOG_TIMEOUT_SECS;
 
 // ─── Immobilizer relay ────────────────────────────────────────────────────────
@@ -82,58 +77,6 @@ impl ImmobilizeControl for ImmobilizeRelay {
 
     fn is_immobilized(&self) -> bool {
         self.0.is_set_low()
-    }
-}
-
-// ─── Null modem (no cellular on C3 yet) ──────────────────────────────────────
-
-/// Stub modem for the C3 board.
-///
-/// The EG915U modem driver (`elevate-firmware-esp`) currently hardcodes
-/// `esp-hal/esp32s3`. Until that crate gains C3 support, all modem operations
-/// return `Err(())` so the telemetry publisher backs off without exercising
-/// any hardware.
-pub struct Esp32C3Modem;
-
-impl CellularModem for Esp32C3Modem {
-    type Error = ();
-    type TcpStream = NullTcpStream;
-
-    async fn activate(&mut self) -> Result<(), ()> { Err(()) }
-    async fn deactivate(&mut self) -> Result<(), ()> { Ok(()) }
-    async fn reset(&mut self) -> Result<(), ()> { Ok(()) }
-    fn set_apn(&mut self, _apn: &str) {}
-    async fn wait_for_registration(&mut self) -> Result<(), ()> { Err(()) }
-    async fn send_sms(&mut self, _number: &str, _message: &str) -> Result<(), ()> { Err(()) }
-    async fn check_sim_status(&mut self) -> Result<SimStatus, ()> { Err(()) }
-    async fn connect_tcp(&mut self, _host: &str, _port: u16) -> Result<NullTcpStream, ()> { Err(()) }
-    async fn get_timestamp(&mut self) -> Result<i64, ()> { Err(()) }
-}
-
-// ─── Null storage (no flash driver on C3 yet) ─────────────────────────────────
-
-/// No-op storage for the C3 board.
-///
-/// `elevate-firmware-esp` (which provides `ApplicationStorage`) currently
-/// hardcodes `esp-hal/esp32s3`. Until it gains C3 support, reads return
-/// `T::default()` and writes are discarded.
-pub struct Esp32C3Storage<T: Default>(core::marker::PhantomData<T>);
-
-impl<T: Default> Default for Esp32C3Storage<T> {
-    fn default() -> Self {
-        Self(core::marker::PhantomData)
-    }
-}
-
-impl<T: Default> AppStorage<T> for Esp32C3Storage<T> {
-    type Error = ();
-
-    fn read_application_data(&mut self) -> Result<T, ()> {
-        Ok(T::default())
-    }
-
-    fn write_application_data(&mut self, _data: &T) -> Result<(), ()> {
-        Ok(())
     }
 }
 
@@ -163,8 +106,8 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32C3Hardware {
     let can_tx_pin = peripherals.GPIO4;   // TODO: C3 CAN TX
 
     // Accelerometer (I2C0)
-    let i2c_sda   = peripherals.GPIO3;                                 // TODO: C3 I2C SDA
-    let i2c_scl   = peripherals.GPIO2;                                 // TODO: C3 I2C SCL
+    let i2c_sda   = peripherals.GPIO3;                                             // TODO: C3 I2C SDA
+    let i2c_scl   = peripherals.GPIO2;                                             // TODO: C3 I2C SCL
     let accel_int = Input::new(peripherals.GPIO1, InputConfig::default());         // TODO: C3 LIS2DH12 INT1
 
     // VCU IO
@@ -193,6 +136,41 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32C3Hardware {
     let (can_rx, can_tx) = can_config.into_async().start().split();
     spawner.must_spawn(ports_esp32_common::can::can_rx_task(can_rx));
     spawner.must_spawn(ports_esp32_common::can::can_tx_task(can_tx));
+
+    // ── Cellular modem ──────────────────────────────────────────────────────
+    let uarte_components = UarteComponents {
+        uart:   peripherals.UART0,
+        rxd:    peripherals.GPIO6.degrade(),   // TODO: C3 modem RXD
+        txd:    peripherals.GPIO7.degrade(),   // TODO: C3 modem TXD
+        cts:    peripherals.GPIO8.degrade(),   // TODO: C3 modem CTS
+        rts:    peripherals.GPIO9.degrade(),   // TODO: C3 modem RTS
+        config: esp_hal::uart::Config::default(),
+    };
+    let modem_pins = ModemPins {
+        status:    Input::new(peripherals.GPIO13, InputConfig::default()),               // TODO: C3 modem STATUS
+        power_key: Output::new(peripherals.GPIO10, Level::Low, OutputConfig::default()), // TODO: C3 modem POWER_KEY
+        dtr:       Output::new(peripherals.GPIO11, Level::Low, OutputConfig::default()), // TODO: C3 modem DTR
+        reset:     Output::new(peripherals.GPIO12, Level::Low, OutputConfig::default()), // TODO: C3 modem RESET
+        ri:        Input::new(peripherals.GPIO14, InputConfig::default()),               // TODO: C3 modem RI
+    };
+
+    let mut modem_inner = eg915u::spawn_modem!(
+        &spawner,
+        UarteComponents as uarte_components,
+        modem_pins,
+    );
+
+    let (sms_stream, _sms_signal) = modem_inner.get_sms_stream().await;
+
+    let registration_config = RegistrationConfig {
+        network_mode: NetworkModeConfig::Automatic {
+            priority: RadioAccessTechnology::LTE,
+            timeout: embassy_time::Duration::from_secs(8 * 60),
+        },
+    };
+    if let Err(e) = modem_inner.init(registration_config).await {
+        defmt::error!("Modem init failed: {:?}", defmt::Debug2Format(&e));
+    }
 
     // ── GNSS ────────────────────────────────────────────────────────────────
     let uart1 = esp_hal::uart::Uart::new(peripherals.UART1, Default::default())
@@ -246,11 +224,9 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32C3Hardware {
         }
     };
 
-    // ── Modem ───────────────────────────────────────────────────────────────
-    // TODO: Uncomment when elevate-firmware-esp gains C3 support. See module
-    // doc for the full steps. Mirror the S3 pattern in esp32s3/src/lib.rs.
-
     Esp32C3Hardware {
+        modem:   EspModem::new(modem_inner),
+        sms:     EspSmsStream::new(sms_stream),
         can_bus: EspCanBus,
         vcu_io:  EspVcuIo::new(ignition_pin, ImmobilizeRelay(immobilize_pin)),
         gnss:    EspGnss::new(gnss),

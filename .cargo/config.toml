@@ -13,18 +13,18 @@ git-fetch-with-cli = true
 # bare-metal targets. The sim port (x86_64) must NOT rebuild core.
 #
 # ── ESP32-S3 (Xtensa LX7, xtensa-esp32s3-none-elf) ───────────────────────────
-build-esps3-release   = "build --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
-flash-esps3-release   = "run   --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
-build-esps3           = "build --features port-esp32s3 --target xtensa-esp32s3-none-elf -Z build-std=core"
-flash-esps3           = "run   --features port-esp32s3 --target xtensa-esp32s3-none-elf -Z build-std=core"
+build-esp32s3-release   = "build --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
+flash-esp32s3-release   = "run   --features port-esp32s3 --target xtensa-esp32s3-none-elf --release -Z build-std=core"
+build-esp32s3           = "build --features port-esp32s3 --target xtensa-esp32s3-none-elf -Z build-std=core"
+flash-esp32s3           = "run   --features port-esp32s3 --target xtensa-esp32s3-none-elf -Z build-std=core"
 
 # ── ESP32-C3 (RISC-V RV32IMC, riscv32imc-unknown-none-elf) ───────────────────
 # Note: init_hardware is a stub. These aliases build correctly but the binary
 # will panic at runtime until the C3 board crate entry is wired up.
-build-espc3-release = "build --features port-esp32c3 --target riscv32imc-unknown-none-elf --release -Z build-std=core"
-flash-espc3-release = "run   --features port-esp32c3 --target riscv32imc-unknown-none-elf --release -Z build-std=core"
-build-espc3         = "build --features port-esp32c3 --target riscv32imc-unknown-none-elf -Z build-std=core"
-flash-espc3         = "run   --features port-esp32c3 --target riscv32imc-unknown-none-elf -Z build-std=core"
+build-esp32c3-release = "build --features port-esp32c3 --target riscv32imc-unknown-none-elf --release -Z build-std=core"
+flash-esp32c3-release = "run   --features port-esp32c3 --target riscv32imc-unknown-none-elf --release -Z build-std=core"
+build-esp32c3         = "build --features port-esp32c3 --target riscv32imc-unknown-none-elf -Z build-std=core"
+flash-esp32c3         = "run   --features port-esp32c3 --target riscv32imc-unknown-none-elf -Z build-std=core"
 
 # ── STM32F105RB ───────────────────────────────────────────────────────────────
 build-stm32f105rb = "build --features port-stm32f105rb --target thumbv7m-none-eabi --release -Z build-std=core"
