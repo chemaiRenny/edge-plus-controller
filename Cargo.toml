@@ -32,7 +32,7 @@ embassy-executor = { version = "0.7.0", features = ["task-arena-size-20480", "de
 embassy-sync = { version = "0.7.0", features = ["defmt"] }
 embassy-time = { version = "0.4.0", default-features = false, features = ["defmt", "defmt-timestamp-uptime"] }
 embassy-futures = { version = "0.1.1", features = ["defmt"] }
-static_cell = "1.2.0"
+static_cell = "2"
 futures = { version = "0.3.24", default-features = false, features = ["async-await"] }
 heapless = { version = "0.7.1", features = ["serde", "defmt-impl"] }
 scroll = { version = "0.10.2", default-features = false }
@@ -89,8 +89,9 @@ port-esp32c3 = [
     "dep:esp-hal-embassy", "esp-hal-embassy/esp32c3",
     "dep:esp-backtrace",   "esp-backtrace/esp32c3",
     "dep:esp-println",     "esp-println/esp32c3",
-    "dep:elevate-firmware-esp",
-    "dep:esp-bootloader-esp-idf",
+    # elevate-firmware-esp and esp-bootloader-esp-idf intentionally omitted:
+    # elevate-firmware-esp currently hardcodes esp-hal/esp32s3 and cannot be
+    # used for C3. Add them here once that crate gains C3 support.
 ]
 # STM32F105RB (VCU-only board, no modem)
 port-stm32f105rb = ["dep:ports_stm32f105rb", "dep:cortex-m-rt", "dep:panic-probe", "dep:defmt-rtt", "embassy-executor/arch-cortex-m", "embassy-executor/executor-thread"]

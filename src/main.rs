@@ -152,32 +152,32 @@ async fn main(spawner: embassy_executor::Spawner) {
 #[cfg(feature = "port-esp32c3")]
 use esp_hal_embassy::main as embassy_main_c3;
 
-// TODO: Uncomment when the C3 board crate entry is available and init_hardware
-// is implemented in ports/esp32/esp32c3/src/lib.rs.
-//
-// #[cfg(feature = "port-esp32c3")]
-// esp_bootloader_esp_idf::esp_app_desc!();
-//
-// #[cfg(feature = "port-esp32c3")]
-// #[used]
-// static _APP_DESC_ANCHOR_C3: &esp_bootloader_esp_idf::EspAppDesc = &ESP_APP_DESC;
-//
-// #[cfg(feature = "port-esp32c3")]
-// #[embassy_main_c3]
-// async fn main(spawner: embassy_executor::Spawner) {
-//     print_banner();
-//     let hw = ports_esp32c3::init_hardware(spawner).await;
-//
-//     let telemetry_ctx = TelemetryContext::new(hw.modem, heapless::String::new());
-//     let control_ctx = ControlContext::new(hw.can_bus, hw.vcu_io);
-//
-//     let mut storage = ports_esp32c3::EspStorage::<ApplicationData>::new();
-//     let mut provisioning_info = storage.read_provision_info();
-//
-//     // ... same OTA / AppContext setup as the S3 entry point ...
-//
-//     start_business_logic(telemetry_ctx, control_ctx, app_ctx, hw.gnss, hw.accel, hw.sms).await;
-// }
+#[cfg(feature = "port-esp32c3")]
+#[embassy_main_c3]
+async fn main(spawner: embassy_executor::Spawner) {
+    print_banner();
+    let hw = ports_esp32c3::init_hardware(spawner).await;
+
+    let telemetry_ctx = TelemetryContext::new(ports_esp32c3::Esp32C3Modem, heapless::String::new());
+    let control_ctx = ControlContext::new(hw.can_bus, hw.vcu_io);
+
+    let storage = ports_esp32c3::Esp32C3Storage::<ApplicationData>::default();
+    let app_ctx = AppContext::new(
+        storage,
+        elevate_characteristics::core::ApplicationBank::Bank0,
+        None,
+    );
+
+    start_business_logic(
+        telemetry_ctx,
+        control_ctx,
+        app_ctx,
+        ports_esp32c3::NullGnss,
+        hw.accel,
+        ports_esp32c3::NullSmsStream,
+    )
+    .await;
+}
 
 // ─── STM32F105RB (VCU board) Entry Point ──────────────────────────────────────
 

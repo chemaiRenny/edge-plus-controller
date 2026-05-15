@@ -58,16 +58,26 @@
 
 pub mod accel;
 pub mod can;
+// gnss (lc760z), modem (eg915u + elevate-firmware-esp), and storage
+// (elevate-firmware-esp) all currently hardcode esp-hal/esp32s3 in their own
+// deps. Only compiled when the esp32s3 feature is active. When those crates
+// gain C3 support, also add them to the esp32c3 feature in Cargo.toml.
+#[cfg(feature = "esp32s3")]
 pub mod gnss;
+#[cfg(feature = "esp32s3")]
 pub mod modem;
+#[cfg(feature = "esp32s3")]
 pub mod storage;
 pub mod vcu_io;
 pub mod watchdog;
 
 pub use accel::EspAccel;
 pub use can::EspCanBus;
+#[cfg(feature = "esp32s3")]
 pub use gnss::EspGnss;
+#[cfg(feature = "esp32s3")]
 pub use modem::{EspModem, EspSmsStream};
+#[cfg(feature = "esp32s3")]
 pub use storage::EspStorage;
 pub use vcu_io::{EspVcuIo, ImmobilizeControl};
 pub use watchdog::watchdog_task;
@@ -89,10 +99,16 @@ pub use watchdog::watchdog_task;
 /// pub type Esp32S3Hardware = EspHardware<elevate_board_esp::boards::a4c::ImmobilizePin>;
 /// ```
 pub struct EspHardware<P: ImmobilizeControl> {
+    // Fields below are gated to esp32s3 because the underlying crates
+    // (elevate-firmware-esp, eg915u, lc760z) hardcode esp-hal/esp32s3.
+    // Remove each cfg when the corresponding crate gains C3 support.
+    #[cfg(feature = "esp32s3")]
     pub modem:   EspModem,
+    #[cfg(feature = "esp32s3")]
     pub sms:     EspSmsStream,
     pub can_bus: EspCanBus,
     pub vcu_io:  EspVcuIo<P>,
+    #[cfg(feature = "esp32s3")]
     pub gnss:    EspGnss,
     pub accel:   EspAccel,
 }

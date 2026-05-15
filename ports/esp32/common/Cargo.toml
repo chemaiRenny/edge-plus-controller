@@ -37,11 +37,15 @@ heapless      = { version = "0.7.1",            features = ["defmt-impl"] }
 memory-layout = { registry = "elevate-shared",  version = "1.1.0", features = ["defmt"] }
 
 # ── Modem driver ──────────────────────────────────────────────────────────────
-eg915u              = { registry = "elevate-shared", version = "0.1" }
-elevate-firmware-esp = { git = "https://thetc.dev/elevate/shared/core/esp-firmware.git", branch = "roam", default-features = false, features = ["eg915u"] }
+# Optional: these crates currently hardcode esp-hal/esp32s3 in their own deps.
+# They are activated via the esp32s3 feature below. When they gain C3 support,
+# add them to the esp32c3 feature as well.
+eg915u               = { registry = "elevate-shared", version = "0.1", optional = true }
+elevate-firmware-esp = { git = "https://thetc.dev/elevate/shared/core/esp-firmware.git", branch = "roam", default-features = false, features = ["eg915u"], optional = true }
 
 # ── GNSS ──────────────────────────────────────────────────────────────────────
-lc760z = { git = "https://thetc.dev/elevate/shared/core/lc760z.git" }
+# lc760z also hardcodes esp-hal/esp32s3; optional until it supports C3.
+lc760z = { git = "https://thetc.dev/elevate/shared/core/lc760z.git", optional = true }
 
 # ── Accelerometer ─────────────────────────────────────────────────────────────
 lis2dh12 = { registry = "ttc-shared", version = "0.8.1", features = ["async"] }
@@ -51,5 +55,15 @@ defmt = "=0.3.100"
 
 [features]
 # Activate the matching esp-hal chip support. Exactly one must be enabled per build.
-esp32s3 = ["esp-hal/esp32s3", "esp-hal-embassy/esp32s3"]
+#
+# esp32s3 also enables elevate-firmware-esp (modem/storage) and eg915u because
+# that library currently hardcodes esp-hal/esp32s3. Once it gains C3 support,
+# add those deps to esp32c3 as well.
+esp32s3 = [
+    "esp-hal/esp32s3",
+    "esp-hal-embassy/esp32s3",
+    "dep:elevate-firmware-esp",
+    "dep:eg915u",
+    "dep:lc760z",
+]
 esp32c3 = ["esp-hal/esp32c3", "esp-hal-embassy/esp32c3"]
