@@ -1,7 +1,6 @@
 //! # Status LED Abstraction
 //!
-//! Defines the [`StatusIndicators`] trait for controlling the three status LEDs
-//! on the roam-edge-xl PCB:
+//! Defines the [`StatusIndicators`] trait for controlling the three status LEDs:
 //!
 //! | LED   | Signal    | Meaning when On / Blinking                      |
 //! |-------|-----------|-------------------------------------------------|

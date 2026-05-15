@@ -1,7 +1,7 @@
 //! # ESP32-S3 Hardware Port (`ports/esp32/esp32s3`)
 //!
 //! Thin chip-specific crate that wires the shared ESP32 drivers in
-//! `ports_esp32_common` to the **roam-edge-xl a4c** PCB.
+//! `ports_esp32_common` to the Edge Plus ESP32-S3 PCB.
 //!
 //! Its only responsibilities are:
 //!
@@ -13,7 +13,7 @@
 //! All driver logic (CAN, modem, GNSS, accelerometer, storage, VCU IO) lives
 //! in [`ports_esp32_common`] and is shared with the ESP32-C3 port.
 //!
-//! ## Hardware Resources (roam-edge-xl a4c)
+//! ## Hardware Resources (Edge Plus ESP32-S3)
 //!
 //! | Resource | Peripheral   | Purpose                            |
 //! |----------|--------------|------------------------------------|
@@ -81,7 +81,7 @@ impl ImmobilizeControl for ImmobilizeRelay {
 
 // ─── Hardware Bundle ──────────────────────────────────────────────────────────
 
-/// Concrete hardware bundle for the roam-edge-xl a4c (ESP32-S3) board.
+/// Concrete hardware bundle for the Edge Plus ESP32-S3 board.
 ///
 /// A type alias over [`EspHardware`] with [`ImmobilizeRelay`] as the relay
 /// type. The alias lets `main.rs` use a clear, chip-specific name without
@@ -90,7 +90,7 @@ pub type Esp32S3Hardware = EspHardware<ImmobilizeRelay>;
 
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
-/// Initialise all peripherals for the roam-edge-xl a4c board and return the
+/// Initialise all peripherals for the Edge Plus ESP32-S3 board and return the
 /// hardware bundle.
 ///
 /// Called once at the very start of `main`, before any application tasks run.

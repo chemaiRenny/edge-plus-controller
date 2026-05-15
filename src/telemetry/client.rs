@@ -115,9 +115,8 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
         crypto: C,
     ) -> Result<Self, ClientError> {
         // Step 1: send Announce (unencrypted).
-        // When an IMEI is available use the IMEI-based announce format, which
-        // matches how roam-edge-xl connects to the main data server.  The server
-        // uses the IMEI to look up the shared PSK rather than the device UUID.
+        // When an IMEI is available use the IMEI-based announce format — the
+        // server uses the IMEI to look up the shared PSK rather than the device UUID.
         let mut write_buf = [0u8; WRITE_BUFFER_LEN];
         let size_len = size_of::<u32>();
         let body_len = if let Some(imei) = imei {
@@ -150,8 +149,8 @@ impl<T: Read + Write, C: Crypto> ElevateClient<T, C> {
         };
 
         // Step 2: receive ChallengeRequest (encrypted by server).
-        // 20-second timeout matches roam-edge-xl; without it a silent server
-        // rejection hangs the publish loop forever.
+        // 20-second timeout: without it a silent server rejection hangs the
+        // publish loop forever.
         let challenge: [u8; 64] = {
             let message = with_timeout(READ_TIMEOUT, client.receive())
                 .await

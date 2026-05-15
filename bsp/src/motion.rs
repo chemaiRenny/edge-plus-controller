@@ -15,9 +15,8 @@
 //!
 //! ## Hardware
 //!
-//! On the roam-edge-xl PCB the accelerometer is a LIS2DH12 connected via I²C.
-//! The interrupt line is wired to a GPIO input. Concrete implementation lives
-//! in `ports/esp32s3` (Phase 9).
+//! The concrete implementation is a LIS2DH12 connected via I²C with the
+//! interrupt line on a GPIO input. See `ports/esp32/common/src/accel.rs`.
 
 use core::future::Future;
 

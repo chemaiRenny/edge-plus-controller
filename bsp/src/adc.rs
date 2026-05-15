@@ -2,7 +2,7 @@
 //!
 //! Defines the [`BatteryMonitor`] trait for reading analog voltage levels.
 //!
-//! The roam-edge-xl PCB monitors two voltages via resistor dividers on the ADC:
+//! Two voltages are monitored via resistor dividers on the ADC:
 //!
 //! | Channel  | Source              | Purpose                              |
 //! |----------|---------------------|--------------------------------------|

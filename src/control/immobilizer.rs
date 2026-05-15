@@ -37,7 +37,7 @@ use embassy_time::{Duration, Instant};
 /// The most recent accelerometer interrupt timestamp, used to prevent
 /// immobilization immediately after the vehicle has moved.
 ///
-/// Updated by the accelerometer interrupt handler (not yet ported from mcu-firmware).
+/// Updated by the accelerometer interrupt handler in `accel_task`.
 pub static LAST_ACCELEROMETER_INTERRUPT: Mutex<CriticalSectionRawMutex, Option<Instant>> =
     Mutex::new(None);
 

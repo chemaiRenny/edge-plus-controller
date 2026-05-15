@@ -1,7 +1,7 @@
 use bsp::can::{CanBus, CanFrame};
 use embassy_time::{Duration, Timer};
 
-/// BMS and motor keepalive IDs — same as vcu-firmware `send_rtrs()`.
+/// BMS telemetry request IDs (standard frames, 256–275).
 const BMS_POLL_IDS: [u16; 20] = [
     256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274,
     275,
@@ -15,8 +15,7 @@ const MOTOR_KEEPALIVE_ID: u32 = 0x1026105A;
 /// 2. Sends an RTR frame to the motor controller extended-ID `0x1026105A` (keepalive).
 ///
 /// Uses `try_send` semantics via the `CanBus` trait: if a frame is dropped due to
-/// bus congestion the next 1-second tick will retry. This matches the vcu-firmware
-/// `send_rtrs()` task behaviour.
+/// bus congestion the next 1-second tick will retry.
 pub async fn can_poll_loop(can: impl CanBus) -> ! {
     loop {
         Timer::after(Duration::from_secs(1)).await;

@@ -27,19 +27,8 @@
 //!
 //! The publisher **never talks to the VCU directly**. It reads from a
 //! [`embassy_sync::pubsub::Subscriber`] that the VCU service continuously
-//! populates with [`SharedVehicleState`] snapshots. This replaces the old
-//! UART-based IMC protocol (a full request/response loop per publish cycle)
-//! with a zero-copy, zero-latency in-memory read.
-//!
-//! ## Migration Notes (from `mcu-firmware/src/publisher.rs`)
-//!
-//! | Old (mcu-firmware)                 | New (edge-plus-controller)                |
-//! |------------------------------------|-------------------------------------------|
-//! | `imc.request(PublishStart)`        | `state_sub.next_message_pure().await`     |
-//! | `collect_bytes_from_vcu(imc, buf)` | `collect_shared_state_bytes(&state, buf)` |
-//! | `AppContext` (monolithic)          | `TelemetryContext + AppContext` (split)   |
-//! | `embassy_nrf::pac::SCB::sys_reset` | platform-agnostic reboot hook (TODO)      |
-//! | `EmbassyProvider` in Storage       | `NvmcProvider` (generic)                 |
+//! populates with [`SharedVehicleState`] snapshots — zero-copy, zero-latency
+//! in-memory read.
 //!
 //! ## TODO Items
 //!
@@ -215,8 +204,7 @@ impl<M: CellularModem> Publisher<M> {
     // ─── Private helpers ──────────────────────────────────────────────────────
 
     /// Activate the modem, sync NTP, and wait for network registration.
-    /// No-op if the modem is already active. Matches roam-edge-xl's
-    /// `ensure_server()` initialisation path.
+    /// No-op if the modem is already active.
     async fn ensure_modem_active(&mut self) -> Result<(), ClientError> {
         if self.modem_active {
             return Ok(());
@@ -234,7 +222,7 @@ impl<M: CellularModem> Publisher<M> {
         self.telemetry_ctx.modem.set_apn(apn_str);
 
         defmt::info!("Publisher: activating modem...");
-        // Order mirrors roam-edge-xl: activate → sync_ntp → wait_for_registration.
+        // activate → sync_ntp → wait_for_registration is the correct order:
         // sync_ntp drives registration; calling wait_for_registration first races it.
         self.telemetry_ctx
             .modem
@@ -265,8 +253,7 @@ impl<M: CellularModem> Publisher<M> {
         Ok(())
     }
 
-    /// Drop the session and deactivate the modem. Matches roam-edge-xl's
-    /// `uninitialize()`.
+    /// Drop the live session and deactivate the modem.
     async fn uninitialize(&mut self) {
         self.connection = None;
         let _ = self.telemetry_ctx.modem.deactivate().await;
@@ -291,7 +278,7 @@ impl<M: CellularModem> Publisher<M> {
         const ELEVATE_PORT: u16 = 8923;
         defmt::info!("Publisher: device_id={} url={}", device_id, url.as_str());
 
-        // Fixed shared PSK for the main data server (roam-edge-xl gen_crypto(ota_server: false)).
+        // Fixed shared PSK for the main data server.
         let psk_bytes: [u8; 32] = [
             164u8, 247, 221, 174, 204, 176, 113, 129, 201, 151, 162, 128, 104, 227, 90, 109, 116,
             59, 144, 41, 182, 86, 153, 5, 2, 82, 254, 149, 149, 183, 6, 168,
@@ -411,8 +398,6 @@ impl<M: CellularModem> Publisher<M> {
 
     /// Run one full publish cycle.
     ///
-    /// Exactly mirrors roam-edge-xl's publish flow:
-    ///
     /// **HF entry** (first call after a non-HF period):
     /// 1. Activate modem
     /// 2. OTA server check (retry up to 10×, non-fatal)
@@ -436,9 +421,8 @@ impl<M: CellularModem> Publisher<M> {
         }
 
         // ── 2. OTA check on HF entry ─────────────────────────────────────────────
-        // Called once per HF streak — before the first main-server publish.
-        // Matches roam-edge-xl's high_frequency(): OTA is attempted before the
-        // HF loop begins, allowing the server to queue an update immediately.
+        // Called once per HF streak — before the first main-server publish so
+        // the server can queue an update immediately at HF entry.
         if matches!(operating_mode, OperatingMode::HF) && !self.in_hf {
             self.publish_ota_server(operating_mode).await; // non-fatal; has internal retry
             self.in_hf = true;
@@ -472,7 +456,6 @@ impl<M: CellularModem> Publisher<M> {
         if matches!(operating_mode, OperatingMode::HF) {
             if main_result.is_err() {
                 // Full uninitialize on failure — modem cold-starts on next retry.
-                // Matches roam-edge-xl high_frequency_publish() → uninitialize().
                 self.uninitialize().await;
             }
             defmt::info!("Publisher: HF cycle complete");
@@ -492,7 +475,6 @@ impl<M: CellularModem> Publisher<M> {
         self.uninitialize().await;
 
         // OTA is always attempted here — even if main publish failed.
-        // Matches roam-edge-xl low_frequency(): OTA loop runs before checking result.
         self.publish_ota_server(operating_mode).await;
 
         // Final cleanup: OTA success leaves the modem on; all-retries-failed leaves it
@@ -506,10 +488,9 @@ impl<M: CellularModem> Publisher<M> {
 
     /// Connect to the OTA server and send a `SystemVital`.
     ///
-    /// Retries up to 10 times with a flat 5 s wait between attempts — matching
-    /// roam-edge-xl's `for _ in 0..PUBLISH_ATTEMPTS` loop with `uninitialize()`
-    /// on each failure. After all 10 attempts the function returns silently;
-    /// OTA failure is never fatal.
+    /// Retries up to 10 times with a flat 5 s wait between attempts, calling
+    /// `uninitialize()` on each failure. After all 10 attempts the function
+    /// returns silently; OTA failure is never fatal.
     ///
     /// On platforms without a real modem (sim, STM32) `connect_tcp` returns
     /// `Err` immediately on the first attempt and the loop exits quickly.

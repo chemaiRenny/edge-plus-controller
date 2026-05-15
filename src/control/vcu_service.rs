@@ -20,27 +20,10 @@
 //! ## Why `PubSubChannel` instead of `Watch`?
 //!
 //! `embassy_sync::watch::Watch` was introduced in embassy-sync 0.6. This
-//! workspace pins embassy-sync to 0.5 for compatibility with the upstream
-//! `mcu-firmware` and `elevate-firmware` dependency graph. The
+//! workspace pins embassy-sync to 0.5. The
 //! [`PubSubChannel`][embassy_sync::pubsub::PubSubChannel] achieves the same
 //! semantics with capacity 1: the publisher always overwrites the slot, and
 //! the subscriber always reads the freshest value.
-//!
-//! ## IMC Replacement
-//!
-//! In the previous dual-MCU architecture the Publisher (nRF52840) would send a
-//! `Request::PublishStart` over a physical UART link to the VCU (STM32) and
-//! wait for `PublishResponse` frames. This was:
-//! - Slow (~30 ms round-trip per publish cycle)
-//! - Fragile (UART errors caused full retry loops)
-//! - Unidirectional (lock commands had to be round-tripped back)
-//!
-//! The new design:
-//! ```text
-//! Old:  nRF ──(UART, 115200 baud, IMC framing)──▶ STM32 ──▶ nRF
-//! New:  VcuService ──[PubSub]──▶ SharedVehicleState ──▶ Publisher
-//!       (same chip, same executor, zero-copy, zero-latency)
-//! ```
 
 use crate::application_data::SharedVehicleState;
 use crate::control::can_logic::handle_frame;

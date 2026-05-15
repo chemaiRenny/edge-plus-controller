@@ -1,7 +1,7 @@
 //! # GNSS Receiver Abstraction
 //!
 //! Defines the [`GnssReceiver`] trait for accessing position and speed data
-//! from an external GNSS module (e.g. the LC76Z on the roam-edge-xl PCB).
+//! from an external GNSS module.
 
 use core::future::Future;
 

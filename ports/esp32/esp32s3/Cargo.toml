@@ -18,7 +18,7 @@ esp-backtrace   = { version = "0.15.1",     features = ["esp32s3", "exception-ha
 embassy-executor = { version = "0.7.0", features = ["task-arena-size-20480", "defmt"] }
 embassy-time     = { version = "0.4.0", default-features = false }
 
-# ── Board definitions (roam-edge-xl a4c PCB, ESP32-S3) ───────────────────────
+# ── Board definitions (Edge Plus ESP32-S3 PCB) ────────────────────────────────
 elevate-board-esp = { git = "https://thetc.dev/elevate/shared/esp/board.git", branch = "roam" }
 
 # ── OTA ───────────────────────────────────────────────────────────────────────

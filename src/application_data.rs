@@ -163,7 +163,6 @@ impl core::ops::DerefMut for RoamConfig {
 
 /// In-memory snapshot of the latest vehicle telemetry.
 ///
-/// This is the central data structure that replaces the old IMC protocol.
 /// The VCU service owns a `Watch<CriticalSectionRawMutex, SharedVehicleState, 2>`
 /// sender and writes to it after each CAN frame or IO poll. The Publisher reads
 /// the latest value from the matching receiver when it is time to upload.
