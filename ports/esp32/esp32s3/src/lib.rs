@@ -44,7 +44,7 @@ use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
 use esp_hal::twai::{BaudRate, TwaiConfiguration, TwaiMode};
 use lc760z::Lc760z;
 use lis2dh12::asynch::Lis2dh12 as Lis2dh12Driver;
-use lis2dh12::{Aoi6d, Mode, Odr, SlaveAddr};
+use lis2dh12::{Aoi6d, Mode, Odr, SlaveAddr, FullScale};
 use ports_esp32_common::vcu_io::ImmobilizeControl;
 use ports_esp32_common::{EspHardware, watchdog_task};
 
@@ -185,18 +185,28 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32S3Hardware {
                     }
                 };
             }
-            accel_cfg!(accel.set_mode(Mode::Normal),           "set_mode");
-            accel_cfg!(accel.set_odr(Odr::Hz100),              "set_odr");
-            accel_cfg!(accel.enable_axis((true, true, true)),  "enable_axis");
-            accel_cfg!(accel.enable_lir_int1(true),            "enable_lir_int1");
-            accel_cfg!(accel.enable_i1_ia1(true),              "enable_i1_ia1");
+            accel_cfg!(accel.set_mode(Mode::Normal),               "set_mode");
+            accel_cfg!(accel.set_odr(Odr::Hz100),                  "set_odr");
+            accel_cfg!(accel.set_fs(FullScale::G2),                "set_fs");
+            accel_cfg!(accel.set_bdu(true),                        "set_bdu");
+            accel_cfg!(accel.enable_axis((true, true, true)),      "enable_axis");
+            // High-pass filter on INT1: strips DC gravity so Z-axis at rest
+            // doesn't permanently exceed the motion threshold.
+            accel_cfg!(accel.enable_hp_filter(false, false, true), "enable_hp_filter");
+            // Clear the HP reference register (recommended after enabling HP filter).
+            accel_cfg!(accel.get_ref(),                            "get_ref");
+            accel_cfg!(accel.enable_lir_int1(true),                "enable_lir_int1");
+            accel_cfg!(accel.enable_i1_ia1(true),                  "enable_i1_ia1");
             {
                 let mut int1 = accel.int1();
-                accel_cfg!(int1.set_mode(Aoi6d::Or),            "int1.set_mode");
-                accel_cfg!(int1.enable_high((true, true, true)), "int1.enable_high");
-                accel_cfg!(int1.set_ths(0x10),                  "int1.set_ths");
-                accel_cfg!(int1.set_duration(0x00),             "int1.set_duration");
+                accel_cfg!(int1.set_mode(Aoi6d::Or),               "int1.set_mode");
+                accel_cfg!(int1.enable_high((true, true, true)),    "int1.enable_high");
+                accel_cfg!(int1.set_ths(0x10),                     "int1.set_ths");
+                accel_cfg!(int1.set_duration(0x00),                "int1.set_duration");
             }
+            // Drain any interrupt that fired during configuration so the pin is
+            // low when the accel task calls wait_for_high for the first time.
+            accel_cfg!(accel.int1().get_src(),                     "int1.get_src (init clear)");
             defmt::info!("LIS2DH12: ready");
             Some(accel)
         }

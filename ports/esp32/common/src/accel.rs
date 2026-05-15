@@ -1,10 +1,11 @@
 //! LIS2DH12 accelerometer driver, shared across all ESP32 boards.
 
 use bsp::motion::{AccelEvent, Accelerometer, HarshEvent, HarshEventKind};
+use embassy_time::{Duration, Instant, Timer};
 use esp_hal::Async;
 use esp_hal::gpio::Input;
 use esp_hal::i2c::master::I2c;
-use lis2dh12::asynch::Lis2dh12 as Lis2dh12Driver;
+use lis2dh12::{Aoi6d, asynch::Lis2dh12 as Lis2dh12Driver};
 
 /// Accelerometer driver shared across all ESP32 boards.
 ///
@@ -25,8 +26,10 @@ use lis2dh12::asynch::Lis2dh12 as Lis2dh12Driver;
 /// Thresholds can be updated at runtime via `ApplicationData::harsh_driving`
 /// and written to flash to survive reboots.
 pub struct EspAccel {
-    pub(crate) inner:   Option<Lis2dh12Driver<I2c<'static, Async>>>,
-    pub(crate) int_pin: Input<'static>,
+    pub(crate) inner:          Option<Lis2dh12Driver<I2c<'static, Async>>>,
+    pub(crate) int_pin:        Input<'static>,
+    /// Timestamp of the last handled interrupt, used for the 10 ms debounce.
+    pub(crate) last_interrupt: Instant,
 }
 
 impl EspAccel {
@@ -38,7 +41,7 @@ impl EspAccel {
         inner:   Option<Lis2dh12Driver<I2c<'static, Async>>>,
         int_pin: Input<'static>,
     ) -> Self {
-        Self { inner, int_pin }
+        Self { inner, int_pin, last_interrupt: Instant::MIN }
     }
 }
 
@@ -53,12 +56,27 @@ impl Accelerometer for EspAccel {
             unreachable!()
         };
 
-        self.int_pin.wait_for_rising_edge().await;
+        // Debounce: give the sensor at least 10 ms after the last event before
+        // we re-arm. Can't use wait_for_rising_edge — with a latched interrupt
+        // the pin may already be HIGH at startup, so we'd wait forever.
+        Timer::at(self.last_interrupt + Duration::from_millis(10)).await;
+        self.int_pin.wait_for_high().await;
+
+        self.last_interrupt = Instant::now();
 
         let raw = inner.accel_raw().await.map_err(|_| ())?;
 
         // Clear the latched INT1 source so the pin de-asserts.
         let _ = inner.int1().get_src().await;
+
+        // Re-configure interrupt after every read (recommended by LIS2DH12 datasheet).
+        {
+            let mut int1 = inner.int1();
+            let _ = int1.set_mode(Aoi6d::Or).await;
+            let _ = int1.enable_high((true, true, true)).await;
+            let _ = int1.set_ths(0x10).await;
+            let _ = int1.set_duration(0x00).await;
+        }
 
         // Normal mode ±2g: 10-bit values left-justified in a 16-bit register.
         // Sensitivity = 4 mg/digit → right-shift by 6 to get the 10-bit value.
