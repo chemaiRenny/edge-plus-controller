@@ -50,6 +50,7 @@ use esp_hal::rtc_cntl::SocResetReason;
 use esp_hal::time::Duration;
 use esp_hal::timer::timg::{MwdtStage, TimerGroup, Wdt};
 use esp_hal::twai::{BaudRate, TwaiConfiguration, TwaiMode};
+use lc760z::Lc760z;
 use lis2dh12::asynch::Lis2dh12 as Lis2dh12Driver;
 use lis2dh12::{Aoi6d, Mode, Odr, SlaveAddr};
 use ports_esp32_common::vcu_io::ImmobilizeControl;
@@ -58,8 +59,7 @@ use ports_esp32_common::{EspHardware, watchdog_task};
 // ─── Re-exports for consumers ─────────────────────────────────────────────────
 
 pub use bsp::comms::NullSmsStream;
-pub use bsp::gnss::NullGnss;
-pub use ports_esp32_common::{EspAccel, EspCanBus, EspVcuIo};
+pub use ports_esp32_common::{EspAccel, EspCanBus, EspGnss, EspVcuIo};
 pub use ports_esp32_common::watchdog::WATCHDOG_TIMEOUT_SECS;
 
 // ─── Immobilizer relay ────────────────────────────────────────────────────────
@@ -195,14 +195,13 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32C3Hardware {
     spawner.must_spawn(ports_esp32_common::can::can_tx_task(can_tx));
 
     // ── GNSS ────────────────────────────────────────────────────────────────
-    // TODO: Uncomment when lc760z gains C3 support (removes esp-hal/esp32s3 dep).
-    // let uart1 = esp_hal::uart::Uart::new(peripherals.UART1, Default::default())
-    //     .expect("UART1 init failed")
-    //     .with_rx(peripherals.GPIO15)  // TODO: C3 GNSS RX
-    //     .with_tx(peripherals.GPIO16)  // TODO: C3 GNSS TX
-    //     .into_async();
-    // let gnss_en = Output::new(peripherals.GPIO17, Level::High, OutputConfig::default()); // TODO: C3 GNSS EN
-    // let gnss = Lc760z::new(uart1, gnss_en, spawner).await.expect("LC760z init failed");
+    let uart1 = esp_hal::uart::Uart::new(peripherals.UART1, Default::default())
+        .expect("UART1 init failed")
+        .with_rx(peripherals.GPIO15)  // TODO: C3 GNSS RX
+        .with_tx(peripherals.GPIO16)  // TODO: C3 GNSS TX
+        .into_async();
+    let gnss_en = Output::new(peripherals.GPIO17, Level::High, OutputConfig::default()); // TODO: C3 GNSS EN
+    let gnss = Lc760z::new(uart1, gnss_en, spawner).await.expect("LC760z init failed");
 
     // ── Accelerometer ───────────────────────────────────────────────────────
     let i2c = esp_hal::i2c::master::I2c::new(peripherals.I2C0, esp_hal::i2c::master::Config::default())
@@ -254,6 +253,7 @@ pub async fn init_hardware(spawner: Spawner) -> Esp32C3Hardware {
     Esp32C3Hardware {
         can_bus: EspCanBus,
         vcu_io:  EspVcuIo::new(ignition_pin, ImmobilizeRelay(immobilize_pin)),
+        gnss:    EspGnss::new(gnss),
         accel:   EspAccel::new(accel_inner, accel_int),
     }
 }

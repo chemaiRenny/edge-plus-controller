@@ -62,8 +62,12 @@ defmt = "=0.3.100"
 esp32s3 = [
     "esp-hal/esp32s3",
     "esp-hal-embassy/esp32s3",
-    "dep:elevate-firmware-esp",
+    "dep:elevate-firmware-esp", "elevate-firmware-esp/esp32s3",
     "dep:eg915u",
-    "dep:lc760z",
+    "dep:lc760z",               "lc760z/esp32s3",
 ]
-esp32c3 = ["esp-hal/esp32c3", "esp-hal-embassy/esp32c3"]
+esp32c3 = [
+    "esp-hal/esp32c3",
+    "esp-hal-embassy/esp32c3",
+    "dep:lc760z",               "lc760z/esp32c3",
+]

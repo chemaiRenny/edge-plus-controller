@@ -101,3 +101,10 @@ port-sim = ["dep:ports_sim", "embassy-executor/arch-std", "embassy-executor/exec
 # ── esp-hal forked patch (technocreatives fork, same as roam-edge-xl) ────────
 [patch.crates-io]
 esp-hal = { git = "https://github.com/technocreatives/esp-hal.git", branch = "1.0.0-rc.0" }
+
+[patch."https://thetc.dev/elevate/shared/core/lc760z.git"]
+lc760z = { path = "../lc760z" }
+
+[patch."https://thetc.dev/elevate/shared/core/esp-firmware.git"]
+# local patch while PR is open: removes hardcoded esp32s3 from deps
+elevate-firmware-esp = { path = "../esp-firmware" }

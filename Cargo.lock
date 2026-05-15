@@ -702,7 +702,6 @@ dependencies = [
 [[package]]
 name = "elevate-firmware-esp"
 version = "0.1.7"
-source = "git+https://thetc.dev/elevate/shared/core/esp-firmware.git?branch=roam#115d13a24cb9f34dfaad5cf0b74ebc114236684f"
 dependencies = [
  "crc32fast",
  "defmt 0.3.100",
@@ -1812,7 +1811,6 @@ dependencies = [
 [[package]]
 name = "lc760z"
 version = "0.2.1"
-source = "git+https://thetc.dev/elevate/shared/core/lc760z.git#6545abb20abaf4e9c8def148c5200ee960a6f5f9"
 dependencies = [
  "defmt 0.3.100",
  "embassy-executor",
@@ -2063,6 +2061,7 @@ dependencies = [
  "esp-backtrace",
  "esp-hal",
  "esp-hal-embassy",
+ "lc760z",
  "lis2dh12",
  "ports_esp32_common",
 ]

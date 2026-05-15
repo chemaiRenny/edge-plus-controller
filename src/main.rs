@@ -172,7 +172,7 @@ async fn main(spawner: embassy_executor::Spawner) {
         telemetry_ctx,
         control_ctx,
         app_ctx,
-        ports_esp32c3::NullGnss,
+        hw.gnss,
         hw.accel,
         ports_esp32c3::NullSmsStream,
     )
