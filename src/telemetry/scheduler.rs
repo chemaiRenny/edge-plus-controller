@@ -25,7 +25,14 @@
 use crate::application_data::RoamConfig;
 use crate::control::immobilizer::LAST_ACCELEROMETER_INTERRUPT;
 use elevate_characteristics::core::OperatingMode;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex::Mutex;
 use embassy_time::{Duration, Instant, Timer};
+
+/// The current publish mode, updated by the scheduler on every transition.
+/// Read by the system status logger.
+pub static CURRENT_MODE: Mutex<CriticalSectionRawMutex, OperatingMode> =
+    Mutex::new(OperatingMode::HF);
 
 pub struct Scheduler {
     mode: OperatingMode,
@@ -52,18 +59,20 @@ impl Scheduler {
     }
 
     /// Force an immediate transition to HF mode (e.g. ignition-on event).
-    pub fn enter_hf(&mut self) {
+    pub async fn enter_hf(&mut self) {
         if !matches!(self.mode, OperatingMode::HF) {
             defmt::info!("Scheduler: → HF");
             self.mode = OperatingMode::HF;
             self.hf_entered_at = Instant::now();
+            *CURRENT_MODE.lock().await = OperatingMode::HF;
         }
     }
 
     /// Transition to LowVoltage mode (caller monitors battery level).
-    pub fn enter_low_voltage(&mut self) {
+    pub async fn enter_low_voltage(&mut self) {
         defmt::info!("Scheduler: → LowVoltage");
         self.mode = OperatingMode::LowVoltage;
+        *CURRENT_MODE.lock().await = OperatingMode::LowVoltage;
     }
 
     /// Sleep until the next publish cycle is due, then return the current mode.
@@ -83,12 +92,12 @@ impl Scheduler {
                         self.hf_timeout.as_secs()
                     );
                     self.mode = OperatingMode::LF;
+                    *CURRENT_MODE.lock().await = OperatingMode::LF;
                 }
             }
             OperatingMode::LF | OperatingMode::LowVoltage => {
                 let deadline = Instant::now() + self.lf_interval;
                 loop {
-                    // Sleep for up to hf_interval, but not past the LF deadline.
                     let remaining = deadline.saturating_duration_since(Instant::now());
                     let sleep = if remaining < self.hf_interval {
                         remaining
@@ -100,6 +109,8 @@ impl Scheduler {
                     if self.has_recent_motion().await {
                         defmt::info!("Scheduler: motion detected → HF");
                         self.mode = OperatingMode::HF;
+                        self.hf_entered_at = Instant::now();
+                        *CURRENT_MODE.lock().await = OperatingMode::HF;
                         break;
                     }
 

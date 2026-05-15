@@ -364,16 +364,17 @@ pub async fn start_business_logic<M, C, I, S, G, A, H>(
         }
     };
 
-    let gnss_loop = telemetry::gnss_task::gnss_loop(gnss);
-    let accel_loop = telemetry::accel_task::accel_loop(accel);
-    let sms_loop = telemetry::sms::sms_loop(sms);
+    let gnss_loop       = telemetry::gnss_task::gnss_loop(gnss);
+    let accel_loop      = telemetry::accel_task::accel_loop(accel);
+    let sms_loop        = telemetry::sms::sms_loop(sms);
+    let system_log_loop = telemetry::system_log::system_log_loop();
 
     join5(
         vcu_loop,
         publisher_loop,
         gnss_loop,
         accel_loop,
-        join(can_poll_loop, sms_loop),
+        join(system_log_loop, join(can_poll_loop, sms_loop)),
     )
     .await;
 }
@@ -384,23 +385,23 @@ pub async fn start_business_logic<M, C, I, S, G, A, H>(
 /// Called once at the very start of the entry point (main), before any
 /// hardware is initialised, so the operator immediately sees the device start.
 fn print_banner() {
-    defmt::info!(" ");
-    defmt::info!("┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓");
-    defmt::info!("┃                                              ┃");
-    defmt::info!("┃         >>  EDGE PLUS CONTROLLER  <<         ┃");
+    defmt::println!(" ");
+    defmt::println!("┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓");
+    defmt::println!("┃                                              ┃");
+    defmt::println!("┃         >>  EDGE PLUS CONTROLLER  <<         ┃");
     #[cfg(feature = "port-esp32s3")]
-    defmt::info!("┃              Hardware: ESP32-S3              ┃");
+    defmt::println!("┃              Hardware: ESP32-S3              ┃");
     #[cfg(feature = "port-esp32c3")]
-    defmt::info!("┃              Hardware: ESP32-C3              ┃");
+    defmt::println!("┃              Hardware: ESP32-C3              ┃");
     #[cfg(feature = "port-stm32f105rb")]
-    defmt::info!("┃            Hardware: STM32F105RB             ┃");
+    defmt::println!("┃            Hardware: STM32F105RB             ┃");
     #[cfg(feature = "port-sim")]
-    defmt::info!("┃             Hardware: Simulation             ┃");
-    defmt::info!(
+    defmt::println!("┃             Hardware: Simulation             ┃");
+    defmt::println!(
         "┃               Firmware v{}                ┃",
         env!("CARGO_PKG_VERSION")
     );
-    defmt::info!("┃                                              ┃");
-    defmt::info!("┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛");
-    defmt::info!(" ");
+    defmt::println!("┃                                              ┃");
+    defmt::println!("┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛");
+    defmt::println!(" ");
 }

@@ -22,4 +22,5 @@ pub mod gnss_task;
 pub mod publisher;
 pub mod scheduler;
 pub mod sms;
+pub mod system_log;
 pub mod telemetry_context;
